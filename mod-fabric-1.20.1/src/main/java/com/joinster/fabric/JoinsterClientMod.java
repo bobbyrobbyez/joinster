@@ -18,13 +18,8 @@ public class JoinsterClientMod implements ClientModInitializer {
     public static AutoLoginVault VAULT;
     public static KeyBinding openHubKey;
 
-    @Override
-    public void onInitializeClient() {
-        try {
-            VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed");
-        } catch (Exception e) { e.printStackTrace(); }
-
-        SOCIAL.connect("ws://localhost:8080", packet -> {
+    public static void connectToBackend(String url) {
+        SOCIAL.connect(url, packet -> {
             String type = packet.get("type").getAsString();
             if ("TUNNEL_DATA".equals(type)) {
                 var p = packet.getAsJsonObject("payload");
@@ -34,6 +29,15 @@ public class JoinsterClientMod implements ClientModInitializer {
                 );
             }
         });
+    }
+
+    @Override
+    public void onInitializeClient() {
+        try {
+            VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed");
+        } catch (Exception e) { e.printStackTrace(); }
+
+        connectToBackend(JoinsterHubScreen.backendUrl);
 
         openHubKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "key.joinster.open_hub", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.joinster"
