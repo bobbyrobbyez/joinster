@@ -31,6 +31,14 @@ public class JoinsterHubScreen extends Screen {
         }).dimensions(sx, this.height - 32, 110, 20).build());
 
         if (JoinsterClientMod.SOCIAL.loggedInUserId == null) {
+            TextFieldWidget urlBox = new TextFieldWidget(this.textRenderer, cx, 34, 175, 18, Text.literal("URL"));
+            urlBox.setMaxLength(200);
+            urlBox.setText(JoinsterClientMod.backendUrl);
+            this.addDrawableChild(urlBox);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Connect"), b -> {
+                JoinsterClientMod.backendUrl = urlBox.getText().trim().replace("https://", "wss://").replace("http://", "ws://");
+                JoinsterClientMod.connectToBackend(JoinsterClientMod.backendUrl);
+            }).dimensions(cx + 180, 34, 60, 18).build());
             inputField1 = new TextFieldWidget(this.textRenderer, cx, 55, 160, 20, Text.literal("User"));
             inputField1.setPlaceholder(Text.literal("Joinster Username"));
             this.addDrawableChild(inputField1);
