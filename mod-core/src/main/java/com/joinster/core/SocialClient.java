@@ -49,7 +49,10 @@ public class SocialClient {
 
                 @Override
                 public void onClose(int c, String r, boolean rem) {
-                    lastStatusMessage = "Disconnected (" + c + "): " + r;
+                    lastStatusMessage = "Waking server, reconnecting... (" + c + ")";
+                    new Thread(() -> {
+                        try { Thread.sleep(3000); connect(serverUrl, eventListener); } catch (Exception ignored) {}
+                    }, "Joinster-Reconnect").start();
                 }
 
                 @Override
