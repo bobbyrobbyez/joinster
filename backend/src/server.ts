@@ -1,3 +1,4 @@
+import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { v4 as uuidv4 } from 'uuid';
 import bcrypt from 'bcryptjs';
@@ -13,7 +14,8 @@ interface ActiveClient {
   worldName?: string;
 }
 
-const wss = new WebSocketServer({ port: 8080 });
+const server = http.createServer((req, res) => { res.writeHead(200); res.end("Joinster Online"); });
+const wss = new WebSocketServer({ server });
 const onlineUsers = new Map<string, ActiveClient>();
 
 function send(ws: WebSocket, type: string, payload: any) {
@@ -218,4 +220,5 @@ wss.on('connection', (ws) => {
   });
 });
 
-console.log('Joinster Backend running on ws://localhost:8080');
+const PORT = Number(process.env.PORT) || 8080;
+server.listen(PORT, '0.0.0.0', () => console.log(`Joinster Backend running on port ${PORT}`));

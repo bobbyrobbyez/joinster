@@ -1,0 +1,19 @@
+nohup: ignoring input
+Joinster Backend running on port 8080
+/workspaces/joinster/backend/src/server.ts:87
+      let user = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as any;
+                    ^
+
+TypeError: import_db.default.prepare is not a function
+    at WebSocket.<anonymous> (/workspaces/joinster/backend/src/server.ts:87:21)
+    at WebSocket.emit (node:events:514:28)
+    at Receiver.receiverOnMessage (/workspaces/joinster/backend/node_modules/ws/lib/websocket.js:1294:20)
+    at Receiver.emit (node:events:514:28)
+    at Receiver.dataMessage (/workspaces/joinster/backend/node_modules/ws/lib/receiver.js:657:14)
+    at Receiver.getData (/workspaces/joinster/backend/node_modules/ws/lib/receiver.js:556:10)
+    at Receiver.startLoop (/workspaces/joinster/backend/node_modules/ws/lib/receiver.js:190:16)
+    at Receiver._write (/workspaces/joinster/backend/node_modules/ws/lib/receiver.js:117:10)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+
+Node.js v24.22.2
