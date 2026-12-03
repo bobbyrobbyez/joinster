@@ -17,7 +17,7 @@ public class JoinsterClientMod implements ClientModInitializer {
     public static final LanTunnelManager TUNNEL = new LanTunnelManager(SOCIAL);
     public static AutoLoginVault VAULT;
     public static KeyBinding openHubKey;
-    public static String backendUrl = "wss://://onrender.com";
+    public static String backendUrl = "wss://joinster-backend.://onrender.com";
 
     public static void connectToBackend(String url) {
         SOCIAL.connect(url, packet -> {
