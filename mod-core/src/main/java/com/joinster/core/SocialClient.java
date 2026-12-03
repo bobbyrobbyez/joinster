@@ -1,10 +1,16 @@
 package com.joinster.core;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
+
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 public class SocialClient {
@@ -12,19 +18,79 @@ public class SocialClient {
     private WebSocketClient ws;
     private Consumer<JsonObject> eventListener;
 
+    public String loggedInUserId = null;
+    public String loggedInUsername = null;
+    public String lastStatusMessage = "Not logged in";
+    public final List<FriendEntry> friends = new CopyOnWriteArrayList<>();
+    public final List<String> chatHistory = new CopyOnWriteArrayList<>();
+
     public void connect(String serverUrl, Consumer<JsonObject> onPacketReceived) {
         this.eventListener = onPacketReceived;
         try {
             ws = new WebSocketClient(new URI(serverUrl)) {
-                @Override public void onOpen(ServerHandshake h) { System.out.println("[Joinster] Connected!"); }
-                @Override public void onMessage(String m) {
-                    if (eventListener != null) eventListener.accept(GSON.fromJson(m, JsonObject.class));
+                @Override
+                public void onOpen(ServerHandshake h) {
+                    lastStatusMessage = "Connected! Please Login or Register.";
                 }
-                @Override public void onClose(int c, String r, boolean rem) {}
-                @Override public void onError(Exception ex) { ex.printStackTrace(); }
+
+                @Override
+                public void onMessage(String m) {
+                    JsonObject json = GSON.fromJson(m, JsonObject.class);
+                    handleInternalState(json);
+                    if (eventListener != null) eventListener.accept(json);
+                }
+
+                @Override
+                public void onClose(int c, String r, boolean rem) {
+                    lastStatusMessage = "Disconnected from server.";
+                }
+
+                @Override
+                public void onError(Exception ex) {
+                    lastStatusMessage = "Connection error: " + ex.getMessage();
+                }
             };
             ws.connect();
-        } catch (Exception e) { e.printStackTrace(); }
+        } catch (Exception e) {
+            lastStatusMessage = "Invalid server URL.";
+        }
+    }
+
+    private void handleInternalState(JsonObject json) {
+        String type = json.get("type").getAsString();
+        JsonObject p = json.has("payload") && json.get("payload").isJsonObject()
+                ? json.getAsJsonObject("payload") : new JsonObject();
+
+        switch (type) {
+            case "AUTH_SUCCESS" -> {
+                loggedInUserId = p.get("userId").getAsString();
+                loggedInUsername = p.get("username").getAsString();
+                lastStatusMessage = "Logged in as " + loggedInUsername;
+                refreshFriends();
+            }
+            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> {
+                if (p.has("message")) lastStatusMessage = p.get("message").getAsString();
+            }
+            case "FRIENDS_LIST" -> {
+                friends.clear();
+                JsonArray arr = p.getAsJsonArray("friends");
+                for (JsonElement el : arr) {
+                    friends.add(GSON.fromJson(el, FriendEntry.class));
+                }
+            }
+            case "FRIEND_REQUEST_RECEIVED" -> {
+                lastStatusMessage = "Friend request from " + p.get("fromName").getAsString() + "!";
+                refreshFriends();
+            }
+            case "CHAT_MESSAGE" -> {
+                chatHistory.add(p.get("fromName").getAsString() + ": " + p.get("content").getAsString());
+            }
+            case "USER_STATS" -> {
+                lastStatusMessage = p.get("username").getAsString()
+                        + " | Playtime: " + p.get("playtime_minutes").getAsInt()
+                        + "m | Worlds Hosted: " + p.get("worlds_hosted").getAsInt();
+            }
+        }
     }
 
     public void sendPacket(String type, JsonObject payload) {
@@ -33,6 +99,8 @@ public class SocialClient {
             root.addProperty("type", type);
             root.add("payload", payload);
             ws.send(GSON.toJson(root));
+        } else {
+            lastStatusMessage = "Not connected to backend server!";
         }
     }
 
@@ -44,12 +112,17 @@ public class SocialClient {
         sendPacket("AUTH_LOGIN", p);
     }
 
+    public void refreshFriends() {
+        sendPacket("GET_FRIENDS", new JsonObject());
+    }
+
     public void friendAction(String action, String target, boolean byName) {
         JsonObject p = new JsonObject();
         p.addProperty("action", action);
         if (byName) p.addProperty("targetUsername", target);
         else p.addProperty("targetUserId", target);
         sendPacket("FRIEND_ACTION", p);
+        refreshFriends();
     }
 
     public void sendChatMessage(String targetUserId, String content) {
