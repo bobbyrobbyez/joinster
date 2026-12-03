@@ -8,6 +8,8 @@ import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
 import java.net.URI;
+import java.util.Map;
+import javax.net.ssl.SSLContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -27,7 +29,7 @@ public class SocialClient {
     public void connect(String serverUrl, Consumer<JsonObject> onPacketReceived) {
         this.eventListener = onPacketReceived;
         try {
-            ws = new WebSocketClient(new URI(serverUrl)) {
+            ws = new WebSocketClient(new URI(serverUrl), Map.of("User-Agent", "Joinster-Mod/1.0")) {
                 @Override
                 public void onOpen(ServerHandshake h) {
                     lastStatusMessage = "Connected! Please Login or Register.";
@@ -42,7 +44,7 @@ public class SocialClient {
 
                 @Override
                 public void onClose(int c, String r, boolean rem) {
-                    lastStatusMessage = "Disconnected from server.";
+                    lastStatusMessage = "Disconnected (" + c + "): " + r;
                 }
 
                 @Override
@@ -50,6 +52,10 @@ public class SocialClient {
                     lastStatusMessage = "Connection error: " + ex.getMessage();
                 }
             };
+            if (serverUrl.startsWith("wss://")) {
+                SSLContext ssl = SSLContext.getDefault();
+                ws.setSocketFactory(ssl.getSocketFactory());
+            }
             ws.connect();
         } catch (Exception e) {
             lastStatusMessage = "Invalid server URL.";
