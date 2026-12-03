@@ -33,6 +33,11 @@ public class SocialClient {
                 @Override
                 public void onOpen(ServerHandshake h) {
                     lastStatusMessage = "Connected! Please Login or Register.";
+                    new Thread(() -> {
+                        while (isOpen()) {
+                            try { Thread.sleep(20000); sendPacket("PING", new JsonObject()); } catch (Exception ignored) {}
+                        }
+                    }, "Joinster-KeepAlive").start();
                 }
 
                 @Override
