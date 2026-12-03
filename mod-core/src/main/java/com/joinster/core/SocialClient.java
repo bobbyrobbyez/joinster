@@ -51,7 +51,7 @@ public class SocialClient {
                 public void onClose(int c, String r, boolean rem) {
                     lastStatusMessage = "Waking server, reconnecting... (" + c + ")";
                     new Thread(() -> {
-                        try { Thread.sleep(3000); connect(serverUrl, eventListener); } catch (Exception ignored) {}
+                        try { Thread.sleep(3000); SocialClient.this.connect(serverUrl, eventListener); } catch (Exception ignored) {}
                     }, "Joinster-Reconnect").start();
                 }
 
