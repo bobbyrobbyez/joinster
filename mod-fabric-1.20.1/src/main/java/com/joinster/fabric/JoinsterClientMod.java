@@ -17,6 +17,7 @@ public class JoinsterClientMod implements ClientModInitializer {
     public static final LanTunnelManager TUNNEL = new LanTunnelManager(SOCIAL);
     public static AutoLoginVault VAULT;
     public static KeyBinding openHubKey;
+    public static String backendUrl = "ws://localhost:8080";
 
     public static void connectToBackend(String url) {
         SOCIAL.connect(url, packet -> {
@@ -37,7 +38,7 @@ public class JoinsterClientMod implements ClientModInitializer {
             VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed");
         } catch (Exception e) { e.printStackTrace(); }
 
-        connectToBackend(JoinsterHubScreen.backendUrl);
+        connectToBackend(JoinsterClientMod.backendUrl);
 
         openHubKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "key.joinster.open_hub", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.joinster"
