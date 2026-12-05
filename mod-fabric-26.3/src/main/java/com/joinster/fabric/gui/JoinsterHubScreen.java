@@ -12,7 +12,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import java.io.File;
 import java.util.List;
 
@@ -69,7 +69,7 @@ public class JoinsterHubScreen extends Screen {
             int ry = topY + 24;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
                 if ("PENDING_INCOMING".equals(f.relationStatus)) {
-                    this.addRenderableWidget(Button.builder(Component.literal("Accept"), b -> { JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.userId, false, null); this.rebuildWidgets(); }).bounds(cx + 110, ry, 50, 16).build());
+                    this.addRenderableWidget(Button.builder(Component.literal("Accept"), b -> { JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.userId, false); this.rebuildWidgets(); }).bounds(cx + 110, ry, 50, 16).build());
                 } else {
                     int bx = cx + 80;
                     if (f.allowJoiningInWorld) { this.addRenderableWidget(Button.builder(Component.literal("Join"), b -> joinFriendWorld(f)).bounds(bx, ry, 28, 16).build()); bx += 30; }
@@ -78,9 +78,9 @@ public class JoinsterHubScreen extends Screen {
                     this.addRenderableWidget(Button.builder(Component.literal("DM"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; chatChannel = "DM"; switchTab("CHAT"); }).bounds(bx, ry, 22, 16).build()); bx += 24;
                     this.addRenderableWidget(Button.builder(Component.literal("Send"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; switchTab("FILES"); }).bounds(bx, ry, 28, 16).build()); bx += 30;
                     this.addRenderableWidget(Button.builder(Component.literal("Inv"), b -> JoinsterClientMod.SOCIAL.inviteFriend(f.userId)).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal(f.notifyOnline ? "Bell*" : "Bell"), b -> { JoinsterClientMod.SOCIAL.friendAction("TOGGLE_NOTIFY", f.userId, false, null); this.rebuildWidgets(); }).bounds(bx, ry, 28, 16).build()); bx += 30;
-                    this.addRenderableWidget(Button.builder(Component.literal("Unf"), b -> { JoinsterClientMod.SOCIAL.friendAction("UNFRIEND", f.userId, false, null); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal("Blk"), b -> { JoinsterClientMod.SOCIAL.friendAction("BLOCK", f.userId, false, null); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
+                    this.addRenderableWidget(Button.builder(Component.literal(f.notifyOnline ? "Bell*" : "Bell"), b -> { JoinsterClientMod.SOCIAL.friendAction("TOGGLE_NOTIFY", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 28, 16).build()); bx += 30;
+                    this.addRenderableWidget(Button.builder(Component.literal("Unf"), b -> { JoinsterClientMod.SOCIAL.friendAction("UNFRIEND", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
+                    this.addRenderableWidget(Button.builder(Component.literal("Blk"), b -> { JoinsterClientMod.SOCIAL.friendAction("BLOCK", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
                     this.addRenderableWidget(Button.builder(Component.literal("Rpt"), b -> JoinsterClientMod.SOCIAL.reportUser(f.userId, "Report", "")).bounds(bx, ry, 22, 16).build());
                 }
                 ry += 21;
