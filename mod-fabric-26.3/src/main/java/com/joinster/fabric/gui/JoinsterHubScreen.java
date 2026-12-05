@@ -211,3 +211,4 @@ public class JoinsterHubScreen extends Screen {
             ctx.text(this.font, tips[tutorialStep], cx, 50, 0xFFFFFFFF);
         }
 }
+}
