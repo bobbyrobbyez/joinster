@@ -212,3 +212,45 @@ public class JoinsterHubScreen extends Screen {
         }
     }
 }
+        if (activeTab == 0) {
+            String pInfo = JoinsterClientMod.SOCIAL.activePartyId != null ? "§cParty: §f" + JoinsterClientMod.SOCIAL.activePartyName + " (" + String.join(", ", JoinsterClientMod.SOCIAL.partyMembers) + ")" : "No active party - click + Party to group up!";
+            ctx.text(this.font, pInfo, cx, 58, 0xFFEEEEEE);
+            int rowY = 74;
+            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
+                if ("ACCEPTED".equals(f.relationStatus) || "INCOMING".equals(f.relationStatus)) {
+                    drawFace(ctx, f.username, cx, rowY, 14);
+                    ctx.text(this.font, (!"OFFLINE".equals(f.presenceStatus) ? "§a● " : "§7● ") + f.username + (f.allowJoiningInWorld ? " §e[World]" : ""), cx + 18, rowY + 3, 0xFFFFFFFF);
+                    rowY += 22;
+                }
+            }
+        } else if (activeTab == 1) {
+            int chatX = cx + 92;
+            ctx.fill(chatX - 4, 34, px + pw - 8, 200, 0x990D0D12);
+            List<String> lines = partyChatMode ? JoinsterClientMod.SOCIAL.partyChatHistory : (selectedFriendId == null ? List.of("Pick a friend or Party Chat on the left!") : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("No messages yet - say hi!")));
+            int ly = 40;
+            for (int i = Math.max(0, lines.size() - 10); i < lines.size(); i++) { ctx.text(this.font, lines.get(i), chatX + 2, ly, 0xFFFFFFFF); ly += 15; }
+        }
+        else if (activeTab == 2) {
+            ctx.fill(cx + 4, 36, cx + 76, 170, 0x880D0D12);
+            drawFullSkinPreview(ctx, JoinsterClientMod.SOCIAL.loggedInUsername, cx + 8, 40);
+            List<File> skins = SkinManager.listLocalSkins();
+            ctx.text(this.font, skins.isEmpty() ? "Drop .png skins in folder ->" : "Selected: " + skins.get(skinIdx % skins.size()).getName(), cx + 95, 64, 0xFFFFFFFF);
+            ctx.text(this.font, "Use < > below preview, then click Change Skin!", cx + 95, 80, 0xFFCCCCCC);
+        } else if (activeTab == 3) {
+            int iy = 62;
+            if (ModBrowserClient.loading) ctx.text(this.font, "Searching Modrinth...", cx, iy, 0xFFFFCC80);
+            for (var item : ModBrowserClient.results) {
+                ctx.fill(cx, iy, cx + 16, iy + 16, "mod".equals(item.projectType()) ? 0xFFE53935 : 0xFFAB47BC);
+                ctx.text(this.font, "mod".equals(item.projectType()) ? "M" : "P", cx + 5, iy + 4, 0xFFFFFFFF);
+                ctx.text(this.font, item.title() + " §7by " + item.author(), cx + 22, iy + 4, 0xFFFFFFFF);
+                iy += 22; if (iy > 175) break;
+            }
+            if (selectedFriendId == null) ctx.text(this.font, "Tip: Click 'Chat' on a friend to unlock 1-click Send Pack/Mod!", cx, 198, 0xFFBBBBBB);
+        } else if (activeTab == 5) {
+            ctx.text(this.font, JoinsterClientMod.SOCIAL.activeLanPort > 0 ? "§aHosting LIVE on port " + JoinsterClientMod.SOCIAL.activeLanPort : "Open a singleplayer world -> Pause -> Open to LAN", cx, 40, 0xFFFFFFFF);
+        } else if (activeTab == 6) {
+            String[] tips = {"1. Social & Party: Add friends (with player faces!) or click + Party.", "2. Chat: Roblox-style sidebar for Party Chat and Friend DMs.", "3. Insta-Mods: 1-click install mods/packs + Send directly to friends.", "4. Host World: Pause in singleplayer -> Open to LAN -> friends click Join!"};
+            ctx.text(this.font, tips[tutorialStep], cx, 50, 0xFFFFFFFF);
+        }
+    }
+}
