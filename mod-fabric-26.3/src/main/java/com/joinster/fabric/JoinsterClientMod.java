@@ -81,7 +81,7 @@ public class JoinsterClientMod implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
             if (c.player != null && !"DND".equals(SOCIAL.presenceMode) && System.currentTimeMillis() < SOCIAL.toastExpireMs && !SOCIAL.toastText.isEmpty() && !SOCIAL.toastText.equals(lastHud[0])) {
                 lastHud[0] = SOCIAL.toastText;
-                c.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal("§c♦ §f" + SOCIAL.toastText), false);
+                c.gui.getChat().addMessage(net.minecraft.network.chat.Component.literal("§c♦ §f" + SOCIAL.toastText));
             }
         });
     }
