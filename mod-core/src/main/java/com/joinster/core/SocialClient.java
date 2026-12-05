@@ -61,7 +61,10 @@ public class SocialClient {
                 if (!localModInfo.isEmpty()) sendModInfo(localModInfo);
                 refreshFriends();
             }
-            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> { if (p.has("message")) lastStatusMessage = p.get("message").getAsString(); }
+            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> { if (p.has("message")) showToast(p.get("message").getAsString()); }
+            case "PARTY_UPDATE" -> { activePartyId = p.get("partyId").getAsString(); activePartyName = p.get("name").getAsString(); partyMembers.clear(); for (var e : p.getAsJsonArray("members")) partyMembers.add(e.getAsString()); showToast("Party: " + activePartyName); }
+            case "PARTY_INVITE" -> { pendingPartyInviteId = p.get("partyId").getAsString(); pendingPartyInviteFrom = p.get("fromName").getAsString(); pendingPartyInviteName = p.get("partyName").getAsString(); showToast(pendingPartyInviteFrom + " invited you to party!"); }
+            case "PARTY_CHAT" -> { partyChatHistory.add("[" + p.get("fromName").getAsString() + "] " + p.get("content").getAsString()); if (partyChatHistory.size() > 60) partyChatHistory.remove(0); }
             case "FRIENDS_LIST" -> {
                 friends.clear();
                 for (JsonElement el : p.getAsJsonArray("friends")) friends.add(GSON.fromJson(el, FriendEntry.class));

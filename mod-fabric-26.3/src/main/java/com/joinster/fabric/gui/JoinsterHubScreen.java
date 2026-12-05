@@ -1,197 +1,203 @@
 package com.joinster.fabric.gui;
 
-import com.joinster.core.FriendEntry;
+import com.joinster.core.*;
 import com.joinster.fabric.JoinsterClientMod;
 import com.joinster.fabric.files.PackAndModManager;
 import com.joinster.fabric.skin.SkinManager;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.*;
 import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.*;
+import net.minecraft.client.multiplayer.*;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-
+import net.minecraft.util.Util;
 import java.io.File;
-import java.util.List;
+import java.util.*;
 
 public class JoinsterHubScreen extends Screen {
+    private static final Identifier DEFAULT_FACE = Identifier.withDefaultNamespace("textures/entity/player/wide/steve.png");
     private final Screen parent;
-    private String activeTab = "FRIENDS", chatChannel = "GLOBAL", selectedFriendId = null, selectedFriendName = "None", selectedModel = "default";
-    private EditBox inputField1, inputField2;
-    private boolean allowJoiningInWorld = false;
-    private File selectedSkinFile = null;
-    private int tutorialStep = 0;
-    private boolean wasLoggedIn = false;
+    private int activeTab = 0, tutorialStep = 0; // 0:Friends&Party, 1:Chat, 2:Wardrobe, 3:Store&Send, 4:Vault, 5:Host, 6:Guide
+    private boolean wasLoggedIn = false, partyChatMode = false;
+    private String selectedFriendId = null, selectedFriendName = null;
+    private EditBox input1, input2;
 
-    public JoinsterHubScreen(Screen parent) { super(Component.literal("Joinster Social Hub")); this.parent = parent; }
-
+    public JoinsterHubScreen(Screen parent) { super(Component.literal("Joinster")); this.parent = parent; }
+    public void setActiveTab(int t) { this.activeTab = t; }
+    private void redBtn(int x, int y, int w, int h, String label, Button.OnPress act) {
+        this.addRenderableWidget(Button.builder(Component.literal(label), act).bounds(x, y, w, h).build());
+    }
+    private void drawFace(GuiGraphicsExtractor ctx, String username, int x, int y, int size) {
+        SkinManager.SkinEntry e = SkinManager.getSkinFor(username);
+        Identifier tex = (e != null && e.id() != null) ? e.id() : DEFAULT_FACE;
+        ctx.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 8.0F, 8.0F, size, size, 8, 8, 64, 64);
+        ctx.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 40.0F, 8.0F, size, size, 8, 8, 64, 64);
+    }
     @Override
     protected void init() {
-        int sx = 16, cx = 140;
-        this.addRenderableWidget(Button.builder(Component.literal("Close [R-Shift]"), b -> { if (this.minecraft != null) this.minecraft.gui.setScreen(parent); }).bounds(sx, this.height - 30, 110, 20).build());
-        if (JoinsterClientMod.SOCIAL.loggedInUserId == null) {
-            EditBox urlBox = new EditBox(this.font, cx, 42, 175, 18, Component.literal("URL"));
-            urlBox.setMaxLength(200); urlBox.setValue(JoinsterClientMod.backendUrl); this.addRenderableWidget(urlBox);
-            this.addRenderableWidget(Button.builder(Component.literal("Connect"), b -> {
-                JoinsterClientMod.backendUrl = urlBox.getValue().trim().replace("https://", "wss://").replace("http://", "ws://");
-                JoinsterClientMod.connectToBackend(JoinsterClientMod.backendUrl);
-            }).bounds(cx + 180, 42, 60, 18).build());
-            inputField1 = new EditBox(this.font, cx, 66, 160, 20, Component.literal("User")); inputField1.setHint(Component.literal("Username")); if (this.minecraft != null) inputField1.setValue(this.minecraft.getUser().getName()); this.addRenderableWidget(inputField1);
-            inputField2 = new EditBox(this.font, cx, 94, 160, 20, Component.literal("Pass")); inputField2.setHint(Component.literal("Password")); this.addRenderableWidget(inputField2);
-            this.addRenderableWidget(Button.builder(Component.literal("Login"), b -> JoinsterClientMod.SOCIAL.login(inputField1.getValue(), inputField2.getValue(), false)).bounds(cx, 122, 76, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("New Account"), b -> JoinsterClientMod.SOCIAL.login(inputField1.getValue(), inputField2.getValue(), true)).bounds(cx + 84, 122, 86, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Refresh Screen"), b -> this.rebuildWidgets()).bounds(cx, 150, 170, 20).build());
+        wasLoggedIn = JoinsterClientMod.SOCIAL.loggedInUserId != null;
+        int pw = Math.min(480, this.width - 24), px = (this.width - pw) / 2, cx = px + 96;
+        if (!wasLoggedIn) {
+            int bx = this.width / 2 - 110;
+            input1 = new EditBox(this.font, bx, 84, 220, 20, Component.literal("User"));
+            input1.setHint(Component.literal("Username"));
+            if (this.minecraft != null) input1.setValue(this.minecraft.getUser().getName());
+            this.addRenderableWidget(input1);
+            input2 = new EditBox(this.font, bx, 110, 220, 20, Component.literal("Pass"));
+            input2.setHint(Component.literal("Password")); this.addRenderableWidget(input2);
+            redBtn(bx, 138, 106, 20, "§cLogin", b -> JoinsterClientMod.SOCIAL.login(input1.getValue(), input2.getValue(), false));
+            redBtn(bx + 114, 138, 106, 20, "§cNew Account", b -> JoinsterClientMod.SOCIAL.login(input1.getValue(), input2.getValue(), true));
+            redBtn(bx, 164, 220, 20, "Back", b -> { if (this.minecraft != null) this.minecraft.gui.setScreen(parent); });
             return;
         }
-        this.addRenderableWidget(Button.builder(Component.literal("Friends & Worlds"), b -> switchTab("FRIENDS")).bounds(sx, 34, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Chat (Global/DM)"), b -> switchTab("CHAT")).bounds(sx, 55, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Skin Wardrobe"), b -> switchTab("SKINS")).bounds(sx, 76, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Packs & Mods"), b -> switchTab("FILES")).bounds(sx, 97, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Server /login"), b -> switchTab("VAULT")).bounds(sx, 118, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Host World"), b -> switchTab("HOST")).bounds(sx, 139, 110, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Beginner Guide"), b -> switchTab("GUIDE")).bounds(sx, 160, 110, 18).build());
-
-        if (JoinsterClientMod.VOICE.incomingFromId != null) {
-            this.addRenderableWidget(Button.builder(Component.literal("Answer " + JoinsterClientMod.VOICE.incomingFromName), b -> { JoinsterClientMod.VOICE.acceptIncomingCall(); this.rebuildWidgets(); }).bounds(cx, 32, 130, 16).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Decline"), b -> { JoinsterClientMod.VOICE.endCall(); this.rebuildWidgets(); }).bounds(cx + 134, 32, 55, 16).build());
-        } else if (JoinsterClientMod.VOICE.activePeerId != null) {
-            this.addRenderableWidget(Button.builder(Component.literal(JoinsterClientMod.VOICE.muted ? "Unmute" : "Mute"), b -> { JoinsterClientMod.VOICE.muted = !JoinsterClientMod.VOICE.muted; this.rebuildWidgets(); }).bounds(cx, 32, 55, 16).build());
-            this.addRenderableWidget(Button.builder(Component.literal(JoinsterClientMod.VOICE.deafened ? "Undeafen" : "Deafen"), b -> { JoinsterClientMod.VOICE.deafened = !JoinsterClientMod.VOICE.deafened; this.rebuildWidgets(); }).bounds(cx + 58, 32, 65, 16).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Hang Up"), b -> { JoinsterClientMod.VOICE.endCall(); this.rebuildWidgets(); }).bounds(cx + 126, 32, 60, 16).build());
+        String[] tabs = {"Social & Party", "Chat", "Wardrobe", "Insta-Mods", "Server Login", "Host World", "Guide"};
+        for (int i = 0; i < tabs.length; i++) {
+            final int idx = i;
+            redBtn(px + 8, 36 + i * 24, 80, 20, (activeTab == i ? "§c► §f" : "") + tabs[i], b -> { activeTab = idx; rebuildWidgets(); });
         }
-
-        int topY = (JoinsterClientMod.VOICE.incomingFromId != null || JoinsterClientMod.VOICE.activePeerId != null) ? 52 : 34;
-        if ("FRIENDS".equals(activeTab)) {
-            inputField1 = new EditBox(this.font, cx, topY, 135, 18, Component.literal("User")); inputField1.setHint(Component.literal("Type friend name...")); this.addRenderableWidget(inputField1);
-            this.addRenderableWidget(Button.builder(Component.literal("Add"), b -> { JoinsterClientMod.SOCIAL.friendAction("REQUEST", inputField1.getValue(), true); inputField1.setValue(""); }).bounds(cx + 139, topY, 38, 18).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Refresh"), b -> { JoinsterClientMod.SOCIAL.refreshFriends(); this.rebuildWidgets(); }).bounds(cx + 181, topY, 52, 18).build());
-            int ry = topY + 24;
+        redBtn(px + 8, 210, 80, 18, "Close", b -> { if (this.minecraft != null) this.minecraft.gui.setScreen(parent); });
+        if (activeTab == 0) {
+            input1 = new EditBox(this.font, cx, 36, 130, 18, Component.literal("Add"));
+            input1.setHint(Component.literal("Friend username...")); this.addRenderableWidget(input1);
+            redBtn(cx + 134, 36, 54, 18, "§c+ Friend", b -> { JoinsterClientMod.SOCIAL.friendAction("SEND", input1.getValue()); input1.setValue(""); });
+            redBtn(cx + 192, 36, 66, 18, JoinsterClientMod.SOCIAL.activePartyId == null ? "§c+ Party" : "§aIn Party", b -> { JoinsterClientMod.SOCIAL.partyAction("CREATE", "name", JoinsterClientMod.SOCIAL.loggedInUsername + "'s Party"); });
+            if (JoinsterClientMod.SOCIAL.pendingPartyInviteId != null) {
+                redBtn(cx + 262, 36, 95, 18, "§aJoin " + JoinsterClientMod.SOCIAL.pendingPartyInviteFrom, b -> { JoinsterClientMod.SOCIAL.partyAction("JOIN", "partyId", JoinsterClientMod.SOCIAL.pendingPartyInviteId); JoinsterClientMod.SOCIAL.pendingPartyInviteId = null; });
+            }
+            int rowY = 74;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
-                if ("PENDING_INCOMING".equals(f.relationStatus)) {
-                    this.addRenderableWidget(Button.builder(Component.literal("Accept"), b -> { JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.userId, false); this.rebuildWidgets(); }).bounds(cx + 110, ry, 50, 16).build());
-                } else {
-                    int bx = cx + 80;
-                    if (f.allowJoiningInWorld) { this.addRenderableWidget(Button.builder(Component.literal("Join"), b -> joinFriendWorld(f)).bounds(bx, ry, 28, 16).build()); bx += 30; }
-                    this.addRenderableWidget(Button.builder(Component.literal("Call"), b -> { JoinsterClientMod.VOICE.startCall(f.userId, f.username); this.rebuildWidgets(); }).bounds(bx, ry, 28, 16).build()); bx += 30;
-                    this.addRenderableWidget(Button.builder(Component.literal("Mods"), b -> JoinsterClientMod.SOCIAL.lastStatusMessage = f.username + ": " + (f.modInfo != null && !f.modInfo.isEmpty() ? f.modInfo : "Unknown")).bounds(bx, ry, 30, 16).build()); bx += 32;
-                    this.addRenderableWidget(Button.builder(Component.literal("DM"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; chatChannel = "DM"; switchTab("CHAT"); }).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal("Send"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; switchTab("FILES"); }).bounds(bx, ry, 28, 16).build()); bx += 30;
-                    this.addRenderableWidget(Button.builder(Component.literal("Inv"), b -> JoinsterClientMod.SOCIAL.inviteFriend(f.userId)).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal(f.notifyOnline ? "Bell*" : "Bell"), b -> { JoinsterClientMod.SOCIAL.friendAction("TOGGLE_NOTIFY", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 28, 16).build()); bx += 30;
-                    this.addRenderableWidget(Button.builder(Component.literal("Unf"), b -> { JoinsterClientMod.SOCIAL.friendAction("UNFRIEND", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal("Blk"), b -> { JoinsterClientMod.SOCIAL.friendAction("BLOCK", f.userId, false); this.rebuildWidgets(); }).bounds(bx, ry, 22, 16).build()); bx += 24;
-                    this.addRenderableWidget(Button.builder(Component.literal("Rpt"), b -> JoinsterClientMod.SOCIAL.reportUser(f.userId, "Report", "")).bounds(bx, ry, 22, 16).build());
+                if ("ACCEPTED".equals(f.status)) {
+                    redBtn(cx + 145, rowY, 34, 16, "Chat", b -> { selectedFriendId = f.userId; selectedFriendName = f.username; partyChatMode = false; activeTab = 1; rebuildWidgets(); });
+                    if (JoinsterClientMod.SOCIAL.activePartyId != null && f.online) redBtn(cx + 182, rowY, 44, 16, "§c+Party", b -> JoinsterClientMod.SOCIAL.partyAction("INVITE", "targetUserId", f.userId));
+                    if (f.online && f.hostingLan) redBtn(cx + 229, rowY, 44, 16, "§aJoin", b -> connectViaTunnel(f));
+                    rowY += 22;
+                } else if ("INCOMING".equals(f.status)) {
+                    redBtn(cx + 160, rowY, 52, 16, "§aAccept", b -> JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.username));
+                    rowY += 22;
                 }
-                ry += 21;
             }
-        } else if ("CHAT".equals(activeTab)) {
-            this.addRenderableWidget(Button.builder(Component.literal("Global Chat"), b -> { chatChannel = "GLOBAL"; this.rebuildWidgets(); }).bounds(cx, topY, 80, 18).build());
-            this.addRenderableWidget(Button.builder(Component.literal("DM: " + selectedFriendName), b -> { chatChannel = "DM"; this.rebuildWidgets(); }).bounds(cx + 84, topY, 120, 18).build());
-            inputField1 = new EditBox(this.font, cx, this.height - 32, 210, 20, Component.literal("Msg"));
-            inputField1.setHint(Component.literal("GLOBAL".equals(chatChannel) ? "Message everyone online..." : "Private DM to " + selectedFriendName + "..."));
-            this.addRenderableWidget(inputField1);
-            this.addRenderableWidget(Button.builder(Component.literal("Send"), b -> {
-                if ("GLOBAL".equals(chatChannel) || selectedFriendId != null) { JoinsterClientMod.SOCIAL.sendChatMessage(selectedFriendId, chatChannel, inputField1.getValue()); inputField1.setValue(""); }
-            }).bounds(cx + 216, this.height - 32, 55, 20).build());
-        } else if ("SKINS".equals(activeTab)) {
-            this.addRenderableWidget(Button.builder(Component.literal("Open Skins Folder"), b -> { try { java.awt.Desktop.getDesktop().open(SkinManager.getSkinsDir().toFile()); } catch (Exception ignored) {} }).bounds(cx, topY, 118, 18).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Arms: " + ("slim".equals(selectedModel) ? "Slim (Alex)" : "Classic (Steve)")), b -> { selectedModel = "slim".equals(selectedModel) ? "default" : "slim"; this.rebuildWidgets(); }).bounds(cx + 122, topY, 124, 18).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Refresh"), b -> this.rebuildWidgets()).bounds(cx + 250, topY, 52, 18).build());
-            int sy = topY + 24;
+        } else if (activeTab == 1) {
+            int chatX = cx + 92;
+            redBtn(cx, 36, 86, 18, (partyChatMode ? "§c► " : "") + "Party Chat", b -> { partyChatMode = true; rebuildWidgets(); });
+            int fy = 58;
+            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
+                if ("ACCEPTED".equals(f.status)) {
+                    redBtn(cx, fy, 86, 18, (!partyChatMode && f.userId.equals(selectedFriendId) ? "§c► " : "") + f.username, b -> { selectedFriendId = f.userId; selectedFriendName = f.username; partyChatMode = false; rebuildWidgets(); });
+                    fy += 20;
+                }
+            }
+            input1 = new EditBox(this.font, chatX, 206, pw - 196 - 52, 18, Component.literal("Msg"));
+            input1.setHint(Component.literal(partyChatMode ? "Message party..." : (selectedFriendName != null ? "Message " + selectedFriendName + "..." : "Pick a friend on left...")));
+            this.addRenderableWidget(input1);
+            redBtn(px + pw - 54, 206, 46, 18, "§cSend", b -> {
+                if (!input1.getValue().isBlank()) {
+                    if (partyChatMode) JoinsterClientMod.SOCIAL.partyAction("CHAT", "content", input1.getValue());
+                    else if (selectedFriendId != null) JoinsterClientMod.SOCIAL.sendDm(selectedFriendId, selectedFriendName, input1.getValue());
+                    input1.setValue("");
+                }
+            });
+        } else if (activeTab == 2) {
+            redBtn(cx, 36, 118, 18, "Open Skins Folder", b -> { try { java.awt.Desktop.getDesktop().open(SkinManager.getSkinsDir().toFile()); } catch (Exception ignored) {} });
+            redBtn(cx + 122, 36, 56, 18, "Refresh", b -> rebuildWidgets());
+            int sy = 62;
             for (File f : SkinManager.listLocalSkins()) {
-                this.addRenderableWidget(Button.builder(Component.literal((f.equals(selectedSkinFile) ? "> " : "") + f.getName()), b -> { selectedSkinFile = f; SkinManager.applyAndUploadLocalSkin(f, selectedModel); this.rebuildWidgets(); }).bounds(cx, sy, 180, 18).build());
-                if ((sy += 21) > this.height - 40) break;
+                redBtn(cx + 135, sy, 48, 16, "§cClassic", b -> SkinManager.applyAndUploadLocalSkin(f, "default"));
+                redBtn(cx + 186, sy, 44, 16, "§cSlim", b -> SkinManager.applyAndUploadLocalSkin(f, "slim"));
+                sy += 20; if (sy > 205) break;
             }
-        } else if ("FILES".equals(activeTab)) {
-            inputField1 = new EditBox(this.font, cx, topY, 195, 18, Component.literal("ModURL"));
-            inputField1.setMaxLength(300); inputField1.setHint(Component.literal("Direct .jar mod URL to install...")); this.addRenderableWidget(inputField1);
-            this.addRenderableWidget(Button.builder(Component.literal("Download"), b -> { PackAndModManager.downloadModFromUrl(inputField1.getValue()); inputField1.setValue(""); }).bounds(cx + 199, topY, 60, 18).build());
-            if (PackAndModManager.restartRequired && this.minecraft != null) {
-                this.addRenderableWidget(Button.builder(Component.literal("Restart Required! Click to Quit Game"), b -> this.minecraft.stop()).bounds(cx, topY + 22, 259, 18).build());
+        } else if (activeTab == 3) {
+            input1 = new EditBox(this.font, cx, 36, 148, 18, Component.literal("Search"));
+            input1.setHint(Component.literal("Search Modrinth/CF...")); this.addRenderableWidget(input1);
+            redBtn(cx + 152, 36, 56, 18, "§cMods", b -> ModBrowserClient.search(input1.getValue(), "mod", this.minecraft != null ? this.minecraft.getLaunchedVersion() : "26.3"));
+            redBtn(cx + 212, 36, 58, 18, "§cPacks", b -> ModBrowserClient.search(input1.getValue(), "resourcepack", this.minecraft != null ? this.minecraft.getLaunchedVersion() : "26.3"));
+            if (ModBrowserClient.results.isEmpty() && !ModBrowserClient.loading) ModBrowserClient.search("", "mod", this.minecraft != null ? this.minecraft.getLaunchedVersion() : "26.3");
+            int iy = 62;
+            for (var item : ModBrowserClient.results) {
+                redBtn(cx + 210, iy, 62, 18, "§c+ InstaAdd", b -> PackAndModManager.installCatalogItem(item));
+                iy += 22; if (iy > 175) break;
             }
-            int fy = topY + (PackAndModManager.restartRequired ? 44 : 24);
-            for (File p : PackAndModManager.listFiles(PackAndModManager.getPacksDir(), ".zip")) {
-                this.addRenderableWidget(Button.builder(Component.literal("[Pack] " + p.getName() + " -> " + selectedFriendName), b -> { if (selectedFriendId != null) PackAndModManager.sendFileToFriend(selectedFriendId, "PACK", p); else JoinsterClientMod.SOCIAL.lastStatusMessage = "Click 'Send' next to a friend first!"; }).bounds(cx, fy, 259, 16).build());
-                if ((fy += 19) > this.height - 40) break;
+            if (selectedFriendId != null) {
+                var packs = PackAndModManager.listFiles(PackAndModManager.getPacksDir(), ".zip");
+                if (!packs.isEmpty()) redBtn(cx, 198, 134, 18, "§cSend Pack -> " + selectedFriendName, b -> PackAndModManager.sendFileToFriend(selectedFriendId, "PACK", packs.get(0)));
+                var mods = PackAndModManager.listFiles(PackAndModManager.getModsDir(), ".jar");
+                if (!mods.isEmpty()) redBtn(cx + 138, 198, 134, 18, "§cSend Mod -> " + selectedFriendName, b -> PackAndModManager.sendFileToFriend(selectedFriendId, "MOD", mods.get(0)));
             }
-            for (File m : PackAndModManager.listFiles(PackAndModManager.getModsDir(), ".jar")) {
-                if (fy > this.height - 40) break;
-                this.addRenderableWidget(Button.builder(Component.literal("[Mod] " + m.getName() + " -> " + selectedFriendName), b -> { if (selectedFriendId != null) PackAndModManager.sendFileToFriend(selectedFriendId, "MOD", m); else JoinsterClientMod.SOCIAL.lastStatusMessage = "Click 'Send' next to a friend first!"; }).bounds(cx, fy, 259, 16).build());
-                fy += 19;
-            }
-        } else if ("VAULT".equals(activeTab)) {
-            inputField1 = new EditBox(this.font, cx, topY + 14, 160, 20, Component.literal("IP")); inputField1.setHint(Component.literal("e.g. play.pika-network.net")); this.addRenderableWidget(inputField1);
-            inputField2 = new EditBox(this.font, cx, topY + 42, 160, 20, Component.literal("Pass")); inputField2.setHint(Component.literal("Your /login password")); this.addRenderableWidget(inputField2);
-            this.addRenderableWidget(Button.builder(Component.literal("Save Auto-Login"), b -> { try { JoinsterClientMod.VAULT.savePassword(inputField1.getValue(), inputField2.getValue(), true); inputField2.setValue(""); JoinsterClientMod.SOCIAL.lastStatusMessage = "Saved encrypted /login!"; } catch (Exception e) { e.printStackTrace(); } }).bounds(cx, topY + 70, 160, 20).build());
-        } else if ("HOST".equals(activeTab)) {
-            this.addRenderableWidget(Button.builder(Component.literal("Allow Friends to Join: " + (allowJoiningInWorld ? "ON" : "OFF")), b -> { allowJoiningInWorld = !allowJoiningInWorld; JoinsterClientMod.SOCIAL.setAllowJoiningInWorld(allowJoiningInWorld, "Joinster World", "FRIENDS"); this.rebuildWidgets(); }).bounds(cx, topY + 14, 180, 20).build());
-        } else if ("GUIDE".equals(activeTab)) {
-            this.addRenderableWidget(Button.builder(Component.literal("< Prev"), b -> { tutorialStep = Math.max(0, tutorialStep - 1); this.rebuildWidgets(); }).bounds(cx, this.height - 32, 70, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Next >"), b -> { tutorialStep = Math.min(4, tutorialStep + 1); this.rebuildWidgets(); }).bounds(cx + 76, this.height - 32, 70, 20).build());
+        } else if (activeTab == 4) {
+            input1 = new EditBox(this.font, cx, 42, 160, 18, Component.literal("IP")); input1.setHint(Component.literal("play.pika-network.net")); this.addRenderableWidget(input1);
+            input2 = new EditBox(this.font, cx, 66, 160, 18, Component.literal("Pass")); input2.setHint(Component.literal("/login password")); this.addRenderableWidget(input2);
+            redBtn(cx, 90, 160, 20, "§cSave Encrypted Auto-Login", b -> { if (JoinsterClientMod.VAULT != null) { JoinsterClientMod.VAULT.saveServerPassword(input1.getValue().trim(), input2.getValue().trim(), true); JoinsterClientMod.SOCIAL.showToast("Saved server auto-login!"); } });
+        } else if (activeTab == 5) {
+            redBtn(cx, 56, 210, 22, "§cHow to Host: Pause -> Open to LAN", b -> JoinsterClientMod.SOCIAL.showToast("Open any singleplayer world & click Open to LAN!"));
+        } else {
+            redBtn(cx, 175, 100, 20, "§cNext Tip ->", b -> { tutorialStep = (tutorialStep + 1) % 4; rebuildWidgets(); });
         }
     }
-    private void drawSkinPaperdoll(GuiGraphicsExtractor ctx, Identifier tex, int x, int y, boolean slim) {
-        int armW = slim ? 6 : 8;
-        ctx.fill(x - 10, y - 6, x + 58, y + 86, 0x66000000);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y, 16, 16, 8, 8, 8, 8, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y, 16, 16, 40, 8, 8, 8, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y + 16, 16, 24, 20, 20, 8, 12, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16 - armW, y + 16, armW, 24, 44, 20, slim ? 3 : 4, 12, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 32, y + 16, armW, 24, 36, 52, slim ? 3 : 4, 12, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y + 40, 8, 24, 4, 20, 4, 12, 64, 64);
-        ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 24, y + 40, 8, 24, 20, 52, 4, 12, 64, 64);
+    @Override
+    public void tick() {
+        super.tick();
+        boolean now = JoinsterClientMod.SOCIAL.loggedInUserId != null;
+        if (now != wasLoggedIn) { wasLoggedIn = now; rebuildWidgets(); }
     }
 
-    private void joinFriendWorld(FriendEntry friend) {
+    private void connectViaTunnel(FriendEntry friend) {
         try {
-            int port = JoinsterClientMod.TUNNEL.startGuestLocalProxy(friend.userId);
+            int port = JoinsterClientMod.TUNNEL.startGuestProxy(friend.userId);
             String addr = "127.0.0.1:" + port;
             if (this.minecraft != null) ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(addr), new ServerData(friend.username, addr, ServerData.Type.OTHER), false, null);
-        } catch (Exception e) { e.printStackTrace(); }
+        } catch (Exception e) { JoinsterClientMod.SOCIAL.showToast("Tunnel error: " + e.getMessage()); }
     }
-
-    private void switchTab(String tab) { this.activeTab = tab; this.rebuildWidgets(); }
-
-    @Override
-    public void tick() { super.tick(); boolean now = JoinsterClientMod.SOCIAL.loggedInUserId != null; if (now != wasLoggedIn) { wasLoggedIn = now; this.rebuildWidgets(); } }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor ctx, int mx, int my, float delta) {
-        
-        ctx.fill(10, 10, 132, this.height - 10, 0xCC141418);
-        ctx.fill(134, 10, this.width - 10, this.height - 10, 0xAA1E1E24);
-        ctx.text(this.font, "\u00a7b\u00a7lJOINSTER", 22, 18, 0xFFFFFFFF);
-        ctx.text(this.font, "\u00a7e" + JoinsterClientMod.SOCIAL.lastStatusMessage, 144, 16, 0xFFFFFFFF);
-        int topY = (JoinsterClientMod.VOICE.incomingFromId != null || JoinsterClientMod.VOICE.activePeerId != null) ? 52 : 34;
-        if (JoinsterClientMod.SOCIAL.loggedInUserId != null && "FRIENDS".equals(activeTab)) {
-            int ry = topY + 28;
-            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
-                String tag = "PENDING_INCOMING".equals(f.relationStatus) ? "\u00a76[Req] " : ("IN_WORLD".equals(f.presenceStatus) ? "\u00a7a\u25cf " : ("ONLINE".equals(f.presenceStatus) ? "\u00a72\u25cf " : "\u00a77\u25cf "));
-                ctx.text(this.font, tag + "\u00a7f" + f.username, 142, ry, 0xFFFFFFFF);
-                ry += 21;
-            }
-        } else if ("CHAT".equals(activeTab)) {
-            List<String> lines = "GLOBAL".equals(chatChannel) ? JoinsterClientMod.SOCIAL.globalChatHistory : (selectedFriendId == null ? List.of("Click 'DM' next to a friend first!") : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("No messages yet - say hi!")));
-            int cy = topY + 24;
-            for (String line : lines) { ctx.text(this.font, "\u00a7f" + line, 144, cy, 0xFFFFFFFF); cy += 12; }
-        } else if ("SKINS".equals(activeTab)) {
-            if (SkinManager.listLocalSkins().isEmpty()) ctx.text(this.font, "\u00a77Put 64x64 .png skins into joinster_skins folder!", 142, topY + 28, 0xFFFFFFFF);
-            if (SkinManager.localPreviewId != null) { drawSkinPaperdoll(ctx, SkinManager.localPreviewId, this.width - 82, topY + 32, "slim".equals(selectedModel)); ctx.text(this.font, "\u00a7aActive Skin", this.width - 88, topY + 106, 0xFFFFFFFF); }
-        } else if ("GUIDE".equals(activeTab)) {
-            String[][] steps = {
-                {"Step 1/5: Add Friends & Chat", "Go to 'Friends & Worlds', type a friend's Joinster name, and click Add.", "Use Global Chat to talk to everyone, or click 'DM' for private messages!"},
-                {"Step 2/5: Play LAN Worlds Over Internet", "Host: Open any Singleplayer world -> Esc -> Open to LAN (no port forwarding!).", "Guest: Click 'Join' next to your friend. Click 'Mods' first to check their setup!"},
-                {"Step 3/5: Bedrock-Style Skin Wardrobe", "Open 'Skin Wardrobe' -> 'Open Skins Folder' and drop any 64x64 .png skin.", "Choose Classic or Slim arms and click the skin to sync it for all friends!"},
-                {"Step 4/5: Send Texture Packs & Mods", "Click 'Send' next to a friend, then pick a .zip pack or .jar mod in 'Packs & Mods'.", "Packs auto-apply! Downloaded mods prompt you to restart Minecraft safely."},
-                {"Step 5/5: Voice Calls & Cracked Servers", "Click 'Call' next to any online friend for instant in-game voice chat.", "Use 'Server /login' (e.g. play.pika-network.net) to auto-login on cracked servers!"}
-            };
-            ctx.text(this.font, "\u00a7b\u00a7l" + steps[tutorialStep][0], 144, topY + 10, 0xFFFFFFFF);
-            ctx.text(this.font, "\u00a7f" + steps[tutorialStep][1], 144, topY + 30, 0xFFFFFFFF);
-            ctx.text(this.font, "\u00a77" + steps[tutorialStep][2], 144, topY + 46, 0xFFFFFFFF);
-            ctx.text(this.font, "\u00a7eTip: Press Right Shift anytime in-game to open Joinster!", 144, topY + 72, 0xFFFFFFFF);
-        }
         super.extractRenderState(ctx, mx, my, delta);
+        int pw = Math.min(480, this.width - 24), px = (this.width - pw) / 2, cx = px + 96;
+        ctx.fill(px, 10, px + pw, 232, 0xEE14141A);
+        ctx.fill(px, 10, px + pw, 13, 0xFFE53935);
+        ctx.text(this.font, "§c♦ §fJOINSTER", px + 10, 18, 0xFFFFFFFF);
+        ctx.text(this.font, JoinsterClientMod.SOCIAL.lastStatusMessage, cx, 18, 0xFFFF7961);
+        if (!wasLoggedIn) {
+            ctx.text(this.font, "Sign in with your Minecraft name to sync skins, parties & worlds", this.width / 2 - 145, 62, 0xFFCCCCCC);
+            return;
+        }
+        drawFace(ctx, JoinsterClientMod.SOCIAL.loggedInUsername, px + 8, 186, 16);
+        ctx.text(this.font, JoinsterClientMod.SOCIAL.loggedInUsername, px + 28, 190, 0xFFFFFFFF);
+        if (activeTab == 0) {
+            String pInfo = JoinsterClientMod.SOCIAL.activePartyId != null ? "§cParty: §f" + JoinsterClientMod.SOCIAL.activePartyName + " (" + String.join(", ", JoinsterClientMod.SOCIAL.partyMembers) + ")" : "No active party - click + Party to group up!";
+            ctx.text(this.font, pInfo, cx, 58, 0xFFEEEEEE);
+            int rowY = 74;
+            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
+                if ("ACCEPTED".equals(f.status) || "INCOMING".equals(f.status)) {
+                    drawFace(ctx, f.username, cx, rowY, 14);
+                    ctx.text(this.font, (f.online ? "§a● " : "§7● ") + f.username + (f.hostingLan ? " §e[World]" : ""), cx + 18, rowY + 3, 0xFFFFFFFF);
+                    rowY += 22;
+                }
+            }
+        } else if (activeTab == 1) {
+            int chatX = cx + 92;
+            ctx.fill(chatX - 4, 34, px + pw - 8, 202, 0x990D0D12);
+            List<String> lines = partyChatMode ? JoinsterClientMod.SOCIAL.partyChatHistory : (selectedFriendId == null ? List.of("Pick a friend or Party Chat on the left!") : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("No messages yet - say hi!")));
+            int ly = 40;
+            for (int i = Math.max(0, lines.size() - 10); i < lines.size(); i++) { ctx.text(this.font, lines.get(i), chatX + 2, ly, 0xFFFFFFFF); ly += 15; }
+        } else if (activeTab == 2) {
+            int sy = 62;
+            for (File f : SkinManager.listLocalSkins()) { ctx.text(this.font, f.getName(), cx, sy + 4, 0xFFFFFFFF); sy += 20; if (sy > 205) break; }
+        } else if (activeTab == 3) {
+            int iy = 62;
+            if (ModBrowserClient.loading) ctx.text(this.font, "Searching Modrinth...", cx, iy, 0xFFFFCC80);
+            for (var item : ModBrowserClient.results) {
+                ctx.fill(cx, iy, cx + 16, iy + 16, "mod".equals(item.projectType()) ? 0xFFE53935 : 0xFFAB47BC);
+                ctx.text(this.font, "mod".equals(item.projectType()) ? "M" : "P", cx + 5, iy + 4, 0xFFFFFFFF);
+                ctx.text(this.font, item.title() + " §7by " + item.author(), cx + 22, iy + 4, 0xFFFFFFFF);
+                iy += 22; if (iy > 175) break;
+            }
+            if (selectedFriendId == null) ctx.text(this.font, "Tip: Click 'Chat' on a friend to unlock 1-click Send Pack/Mod!", cx, 198, 0xFFAAAAAA);
+        } else if (activeTab == 5) {
+            ctx.text(this.font, JoinsterClientMod.SOCIAL.activeLanPort > 0 ? "§aHosting LIVE on port " + JoinsterClientMod.SOCIAL.activeLanPort : "Open a singleplayer world -> Pause -> Open to LAN", cx, 40, 0xFFFFFFFF);
+        } else if (activeTab == 6) {
+            String[] tips = {"1. Social & Party: Add friends (with player faces!) or click + Party.", "2. Chat: Roblox-style sidebar for Party Chat and Friend DMs.", "3. Insta-Mods: 1-click install mods/packs + Send directly to friends.", "4. Host World: Pause in singleplayer -> Open to LAN -> friends click Join!"};
+            ctx.text(this.font, tips[tutorialStep], cx, 50, 0xFFFFFFFF);
+        }
     }
 }
