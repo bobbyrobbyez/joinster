@@ -44,6 +44,8 @@ public class JoinsterClientMod implements ClientModInitializer {
                 else TUNNEL.handleGuestReceiveData(cid, b64);
             } else if ("SKIN_DATA".equals(type) && p != null) {
                 SkinManager.registerSkinTexture(p.get("username").getAsString(), p.get("skinData").getAsString(), p.has("skinModel") ? p.get("skinModel").getAsString() : "default");
+            } else if ("CAPE_DATA".equals(type) && p != null) {
+                SkinManager.registerCapeTexture(p.get("username").getAsString(), p.get("capeData").getAsString());
             } else if ("RECEIVE_FILE_SHARE".equals(type) && p != null) {
                 PackAndModManager.handleIncomingFile(p.get("fromName").getAsString(), p.get("kind").getAsString(), p.get("fileName").getAsString(), p.get("fileBase64").getAsString());
             } else if ("VOICE_SIGNAL".equals(type) && p != null) {

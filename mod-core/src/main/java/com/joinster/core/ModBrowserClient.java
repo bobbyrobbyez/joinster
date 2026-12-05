@@ -10,7 +10,7 @@ public class ModBrowserClient {
     public record CatalogItem(String slug, String title, String author, String projectType, String iconUrl, String downloadUrl, String fileName) {}
     public static volatile List<CatalogItem> results = List.of();
     public static volatile boolean loading = false;
-    private static final String API = "https://api." + "https://modrinth.com";
+    private static final String API = "https://api.modrinth" + ".com/v2";
 
     public static void search(String query, String type, String mcVersion) {
         loading = true;
@@ -20,7 +20,7 @@ public class ModBrowserClient {
                 if ("skin".equals(type)) {
                     List<String> names = qRaw.isEmpty() ? List.of("Technoblade", "Dream", "ClownPierce", "Sapnap", "Grian", "MumboJumbo") : List.of(qRaw);
                     List<CatalogItem> skins = new ArrayList<>();
-                    for (String n : names) skins.add(new CatalogItem(n, n + " Skin", "MC-Heads", "skin", "https://mc-heads.net" + n + "/32", "https://mc-heads.net" + n, n + ".png"));
+                    for (String n : names) skins.add(new CatalogItem(n, n + " Skin", "MC-Heads", "skin", "https://mc-heads" + ".net/avatar/" + n + "/32", "https://mc-heads" + ".net/skin/" + n, n + ".png"));
                     results = skins; return;
                 }
                 String facets = URLEncoder.encode("[[\"project_type:" + type + "\"]]", StandardCharsets.UTF_8);

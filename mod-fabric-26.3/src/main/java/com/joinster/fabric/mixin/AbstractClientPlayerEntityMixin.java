@@ -18,7 +18,7 @@ public abstract class AbstractClientPlayerEntityMixin {
         if (entry != null && entry.id() != null) {
             PlayerSkin orig = cir.getReturnValue();
             net.minecraft.world.entity.player.PlayerModelType model = "slim".equals(entry.model()) ? net.minecraft.world.entity.player.PlayerModelType.SLIM : net.minecraft.world.entity.player.PlayerModelType.WIDE;
-            cir.setReturnValue(new PlayerSkin(new ClientAsset.ResourceTexture(entry.id(), entry.id()), orig.cape(), orig.elytra(), model, orig.secure()));
+            cir.setReturnValue(new PlayerSkin(new ClientAsset.ResourceTexture(entry.id(), entry.id()), (SkinManager.getCapeFor(name) != null ? new ClientAsset.ResourceTexture(SkinManager.getCapeFor(name), SkinManager.getCapeFor(name)) : orig.cape()), orig.elytra(), model, orig.secure()));
         }
     }
 }
