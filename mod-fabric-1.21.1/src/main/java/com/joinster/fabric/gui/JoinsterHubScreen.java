@@ -6,6 +6,7 @@ import com.joinster.fabric.files.PackAndModManager;
 import com.joinster.fabric.skin.SkinManager;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.*;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
 import net.minecraft.client.gui.widget.*;
 import net.minecraft.client.network.*;
 import net.minecraft.text.Text;
@@ -144,7 +145,7 @@ public class JoinsterHubScreen extends Screen {
         try {
             int port = JoinsterClientMod.TUNNEL.startGuestLocalProxy(friend.userId);
             String addr = "127.0.0.1:" + port;
-            if (this.client != null) ConnectScreen.connect(this, this.client, ServerAddress.parse(addr), new ServerInfo(friend.username, addr, false), false);
+            if (this.client != null) ConnectScreen.connect(this, this.client, ServerAddress.parse(addr), new ServerInfo(friend.username, addr, ServerInfo.ServerType.OTHER), false, null);
         } catch (Exception e) { e.printStackTrace(); }
     }
 
