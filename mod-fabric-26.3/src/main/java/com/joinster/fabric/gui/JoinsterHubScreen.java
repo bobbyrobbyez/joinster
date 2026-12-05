@@ -127,7 +127,7 @@ public class JoinsterHubScreen extends Screen {
         } else if (activeTab == 4) {
             input1 = new EditBox(this.font, cx, 42, 160, 18, Component.literal("IP")); input1.setHint(Component.literal("play.pika-network.net")); this.addRenderableWidget(input1);
             input2 = new EditBox(this.font, cx, 66, 160, 18, Component.literal("Pass")); input2.setHint(Component.literal("/login password")); this.addRenderableWidget(input2);
-            redBtn(cx, 90, 160, 20, "§cSave Encrypted Auto-Login", b -> { if (JoinsterClientMod.VAULT != null) { JoinsterClientMod.VAULT.saveServerPassword(input1.getValue().trim(), input2.getValue().trim(), true); JoinsterClientMod.SOCIAL.showToast("Saved server auto-login!"); } });
+            redBtn(cx, 90, 160, 20, "§cSave Encrypted Auto-Login", b -> { try { JoinsterClientMod.VAULT.savePassword(input1.getValue().trim(), input2.getValue().trim(), true); JoinsterClientMod.SOCIAL.showToast("Saved server auto-login!"); } catch (Exception ignored) {} });
         } else if (activeTab == 5) {
             redBtn(cx, 56, 210, 22, "§cHow to Host: Pause -> Open to LAN", b -> JoinsterClientMod.SOCIAL.showToast("Open any singleplayer world & click Open to LAN!"));
         } else {
@@ -143,7 +143,7 @@ public class JoinsterHubScreen extends Screen {
 
     private void connectViaTunnel(FriendEntry friend) {
         try {
-            int port = JoinsterClientMod.TUNNEL.startGuestProxy(friend.userId);
+            int port = JoinsterClientMod.TUNNEL.startGuestLocalProxy(friend.userId);
             String addr = "127.0.0.1:" + port;
             if (this.minecraft != null) ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(addr), new ServerData(friend.username, addr, ServerData.Type.OTHER), false, null);
         } catch (Exception e) { JoinsterClientMod.SOCIAL.showToast("Tunnel error: " + e.getMessage()); }

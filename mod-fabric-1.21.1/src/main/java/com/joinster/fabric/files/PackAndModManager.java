@@ -12,7 +12,7 @@ import java.util.*;
 public class PackAndModManager {
     public static volatile boolean restartRequired = false;
     public static volatile String lastDownloadedMod = "";
-    public static final Map<String, net.minecraft.resources.Identifier> ICONS = new java.util.concurrent.ConcurrentHashMap<>();
+    public static final Map<String, net.minecraft.util.Identifier> ICONS = new java.util.concurrent.ConcurrentHashMap<>();
     public static void installCatalogItem(com.joinster.core.ModBrowserClient.CatalogItem item) {
         new Thread(() -> {
             try {
