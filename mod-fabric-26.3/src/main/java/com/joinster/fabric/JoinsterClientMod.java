@@ -59,7 +59,7 @@ public class JoinsterClientMod implements ClientModInitializer {
         SkinManager.getSkinsDir();
         try { VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed"); } catch (Exception e) { e.printStackTrace(); }
         connectToBackend(backendUrl);
-        openHubKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.joinster.open_hub", InputConstants.Type.KEYSYM, 344, KeyMapping.Category.MISC));
+        openHubKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.joinster.open_hub", InputConstants.Type.KEYSYM, 344, KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("joinster", "main"))));
         ClientPlayConnectionEvents.JOIN.register((h, s, client) -> {
             ServerData info = client.getCurrentServer();
             if (info != null && VAULT != null && VAULT.shouldAutoSend(info.ip)) {

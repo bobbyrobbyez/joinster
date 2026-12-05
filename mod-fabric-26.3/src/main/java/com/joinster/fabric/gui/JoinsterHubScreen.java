@@ -95,7 +95,7 @@ public class JoinsterHubScreen extends Screen {
                 if ("GLOBAL".equals(chatChannel) || selectedFriendId != null) { JoinsterClientMod.SOCIAL.sendChatMessage(selectedFriendId, chatChannel, inputField1.getValue()); inputField1.setValue(""); }
             }).bounds(cx + 216, this.height - 32, 55, 20).build());
         } else if ("SKINS".equals(activeTab)) {
-            this.addRenderableWidget(Button.builder(Component.literal("Open Skins Folder"), b -> Util.getPlatform().openFile(SkinManager.getSkinsDir().toFile())).bounds(cx, topY, 118, 18).build());
+            this.addRenderableWidget(Button.builder(Component.literal("Open Skins Folder"), b -> Util.getPlatform().openPath(SkinManager.getSkinsDir())).bounds(cx, topY, 118, 18).build());
             this.addRenderableWidget(Button.builder(Component.literal("Arms: " + ("slim".equals(selectedModel) ? "Slim (Alex)" : "Classic (Steve)")), b -> { selectedModel = "slim".equals(selectedModel) ? "default" : "slim"; this.rebuildWidgets(); }).bounds(cx + 122, topY, 124, 18).build());
             this.addRenderableWidget(Button.builder(Component.literal("Refresh"), b -> this.rebuildWidgets()).bounds(cx + 250, topY, 52, 18).build());
             int sy = topY + 24;
