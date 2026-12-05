@@ -211,7 +211,6 @@ public class JoinsterHubScreen extends Screen {
             ctx.text(this.font, tips[tutorialStep], cx, 50, 0xFFFFFFFF);
         }
     }
-}
         if (activeTab == 0) {
             String pInfo = JoinsterClientMod.SOCIAL.activePartyId != null ? "§cParty: §f" + JoinsterClientMod.SOCIAL.activePartyName + " (" + String.join(", ", JoinsterClientMod.SOCIAL.partyMembers) + ")" : "No active party - click + Party to group up!";
             ctx.text(this.font, pInfo, cx, 58, 0xFFEEEEEE);
