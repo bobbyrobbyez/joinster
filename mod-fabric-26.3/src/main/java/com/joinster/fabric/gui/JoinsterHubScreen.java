@@ -61,20 +61,20 @@ public class JoinsterHubScreen extends Screen {
         if (activeTab == 0) {
             input1 = new EditBox(this.font, cx, 36, 130, 18, Component.literal("Add"));
             input1.setHint(Component.literal("Friend username...")); this.addRenderableWidget(input1);
-            redBtn(cx + 134, 36, 54, 18, "§c+ Friend", b -> { JoinsterClientMod.SOCIAL.friendAction("SEND", input1.getValue()); input1.setValue(""); });
+            redBtn(cx + 134, 36, 54, 18, "§c+ Friend", b -> { JoinsterClientMod.SOCIAL.friendAction("SEND", input1.getValue(), true); input1.setValue(""); });
             redBtn(cx + 192, 36, 66, 18, JoinsterClientMod.SOCIAL.activePartyId == null ? "§c+ Party" : "§aIn Party", b -> { JoinsterClientMod.SOCIAL.partyAction("CREATE", "name", JoinsterClientMod.SOCIAL.loggedInUsername + "'s Party"); });
             if (JoinsterClientMod.SOCIAL.pendingPartyInviteId != null) {
                 redBtn(cx + 262, 36, 95, 18, "§aJoin " + JoinsterClientMod.SOCIAL.pendingPartyInviteFrom, b -> { JoinsterClientMod.SOCIAL.partyAction("JOIN", "partyId", JoinsterClientMod.SOCIAL.pendingPartyInviteId); JoinsterClientMod.SOCIAL.pendingPartyInviteId = null; });
             }
             int rowY = 74;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
-                if ("ACCEPTED".equals(f.status)) {
+                if ("ACCEPTED".equals(f.relationStatus)) {
                     redBtn(cx + 145, rowY, 34, 16, "Chat", b -> { selectedFriendId = f.userId; selectedFriendName = f.username; partyChatMode = false; activeTab = 1; rebuildWidgets(); });
-                    if (JoinsterClientMod.SOCIAL.activePartyId != null && f.online) redBtn(cx + 182, rowY, 44, 16, "§c+Party", b -> JoinsterClientMod.SOCIAL.partyAction("INVITE", "targetUserId", f.userId));
-                    if (f.online && f.hostingLan) redBtn(cx + 229, rowY, 44, 16, "§aJoin", b -> connectViaTunnel(f));
+                    if (JoinsterClientMod.SOCIAL.activePartyId != null && (!"OFFLINE".equals(f.presenceStatus))) redBtn(cx + 182, rowY, 44, 16, "§c+Party", b -> JoinsterClientMod.SOCIAL.partyAction("INVITE", "targetUserId", f.userId));
+                    if ((!"OFFLINE".equals(f.presenceStatus)) && f.allowJoiningInWorld) redBtn(cx + 229, rowY, 44, 16, "§aJoin", b -> connectViaTunnel(f));
                     rowY += 22;
-                } else if ("INCOMING".equals(f.status)) {
-                    redBtn(cx + 160, rowY, 52, 16, "§aAccept", b -> JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.username));
+                } else if ("INCOMING".equals(f.relationStatus)) {
+                    redBtn(cx + 160, rowY, 52, 16, "§aAccept", b -> JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.userId, false));
                     rowY += 22;
                 }
             }
@@ -83,7 +83,7 @@ public class JoinsterHubScreen extends Screen {
             redBtn(cx, 36, 86, 18, (partyChatMode ? "§c► " : "") + "Party Chat", b -> { partyChatMode = true; rebuildWidgets(); });
             int fy = 58;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
-                if ("ACCEPTED".equals(f.status)) {
+                if ("ACCEPTED".equals(f.relationStatus)) {
                     redBtn(cx, fy, 86, 18, (!partyChatMode && f.userId.equals(selectedFriendId) ? "§c► " : "") + f.username, b -> { selectedFriendId = f.userId; selectedFriendName = f.username; partyChatMode = false; rebuildWidgets(); });
                     fy += 20;
                 }
@@ -94,7 +94,7 @@ public class JoinsterHubScreen extends Screen {
             redBtn(px + pw - 54, 206, 46, 18, "§cSend", b -> {
                 if (!input1.getValue().isBlank()) {
                     if (partyChatMode) JoinsterClientMod.SOCIAL.partyAction("CHAT", "content", input1.getValue());
-                    else if (selectedFriendId != null) JoinsterClientMod.SOCIAL.sendDm(selectedFriendId, selectedFriendName, input1.getValue());
+                    else if (selectedFriendId != null) JoinsterClientMod.SOCIAL.sendChatMessage(selectedFriendId, "DM", input1.getValue());
                     input1.setValue("");
                 }
             });
@@ -168,9 +168,9 @@ public class JoinsterHubScreen extends Screen {
             ctx.text(this.font, pInfo, cx, 58, 0xFFEEEEEE);
             int rowY = 74;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
-                if ("ACCEPTED".equals(f.status) || "INCOMING".equals(f.status)) {
+                if ("ACCEPTED".equals(f.relationStatus) || "INCOMING".equals(f.relationStatus)) {
                     drawFace(ctx, f.username, cx, rowY, 14);
-                    ctx.text(this.font, (f.online ? "§a● " : "§7● ") + f.username + (f.hostingLan ? " §e[World]" : ""), cx + 18, rowY + 3, 0xFFFFFFFF);
+                    ctx.text(this.font, ((!"OFFLINE".equals(f.presenceStatus)) ? "§a● " : "§7● ") + f.username + (f.allowJoiningInWorld ? " §e[World]" : ""), cx + 18, rowY + 3, 0xFFFFFFFF);
                     rowY += 22;
                 }
             }
