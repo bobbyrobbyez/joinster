@@ -11,7 +11,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.Util;
 import java.io.File;
 import java.util.List;
@@ -131,7 +131,7 @@ public class JoinsterHubScreen extends Screen {
             this.addRenderableWidget(Button.builder(Component.literal("Next >"), b -> { tutorialStep = Math.min(4, tutorialStep + 1); this.rebuildWidgets(); }).bounds(cx + 76, this.height - 32, 70, 20).build());
         }
     }
-    private void drawSkinPaperdoll(GuiGraphics ctx, ResourceLocation tex, int x, int y, boolean slim) {
+    private void drawSkinPaperdoll(GuiGraphics ctx, Identifier tex, int x, int y, boolean slim) {
         int armW = slim ? 6 : 8;
         ctx.fill(x - 10, y - 6, x + 58, y + 86, 0x66000000);
         ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y, 16, 16, 8, 8, 8, 8, 64, 64);
