@@ -21,6 +21,7 @@ public class JoinsterHubScreen extends Screen {
     private boolean allowJoiningInWorld = false;
     private File selectedSkinFile = null;
     private int tutorialStep = 0;
+    private boolean wasLoggedIn = false;
 
     public JoinsterHubScreen(Screen parent) { super(Text.literal("Joinster Social Hub")); this.parent = parent; }
 
@@ -150,6 +151,9 @@ public class JoinsterHubScreen extends Screen {
     }
 
     private void switchTab(String tab) { this.activeTab = tab; this.clearAndInit(); }
+
+    @Override
+    public void tick() { super.tick(); boolean now = JoinsterClientMod.SOCIAL.loggedInUserId != null; if (now != wasLoggedIn) { wasLoggedIn = now; this.clearAndInit(); } }
 
     @Override
     public void render(DrawContext ctx, int mx, int my, float delta) {
