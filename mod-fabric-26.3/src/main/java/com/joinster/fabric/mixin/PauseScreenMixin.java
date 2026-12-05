@@ -25,5 +25,11 @@ public abstract class PauseScreenMixin extends Screen {
             b.setMessage(Component.literal("World: " + next));
         }).bounds(rx, 96, 98, 20).build());
     }
+    @Inject(method = "extractRenderState", at = @At("RETURN"))
+    private void renderPauseToast(net.minecraft.client.gui.GuiGraphicsExtractor ctx, int mx, int my, float delta, CallbackInfo ci) {
+        if (!"DND".equals(JoinsterClientMod.SOCIAL.presenceMode) && System.currentTimeMillis() < JoinsterClientMod.SOCIAL.toastExpireMs && !JoinsterClientMod.SOCIAL.toastText.isEmpty()) {
+            int tx = this.width - 205, ty = this.height - 34; ctx.fill(tx, ty, tx + 195, ty + 24, 0xEE18181E); ctx.fill(tx, ty, tx + 3, ty + 24, 0xFFE53935); ctx.text(this.font, JoinsterClientMod.SOCIAL.toastText, tx + 8, ty + 8, 0xFFFFFFFF);
+        }
+    }
     private void openTab(int t) { if (this.minecraft != null) { JoinsterHubScreen s = new JoinsterHubScreen(this); s.setActiveTab(t); this.minecraft.gui.setScreen(s); } }
 }

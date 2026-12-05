@@ -77,12 +77,5 @@ public class JoinsterClientMod implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> { if (SOCIAL.activeLanPort > 0) { SOCIAL.activeLanPort = -1; SOCIAL.setAllowJoiningInWorld(false, null, "FRIENDS"); } });
         ClientTickEvents.END_CLIENT_TICK.register(c -> { while (openHubKey.consumeClick()) c.gui.setScreen(new JoinsterHubScreen(c.gui.screen())); });
-        String[] lastHud = {""};
-        ClientTickEvents.END_CLIENT_TICK.register(c -> {
-            if (c.player != null && !"DND".equals(SOCIAL.presenceMode) && System.currentTimeMillis() < SOCIAL.toastExpireMs && !SOCIAL.toastText.isEmpty() && !SOCIAL.toastText.equals(lastHud[0])) {
-                lastHud[0] = SOCIAL.toastText;
-                net.minecraft.client.gui.components.toasts.SystemToast.add(c.getToastManager(), net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION, net.minecraft.network.chat.Component.literal("§c♦ Joinster"), net.minecraft.network.chat.Component.literal(SOCIAL.toastText));
-            }
-        });
     }
 }
