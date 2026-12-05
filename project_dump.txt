@@ -1,0 +1,1350 @@
+]633;E;find . -maxdepth 8 -not -path '*/.*' -not -path '*/node_modules*' -not -path '*/build*' -not -path '*/run*' -not -path './gradle/*';872bcd1b-228a-4ef6-919c-c2123038fad5]633;C.
+./LICENSE
+./README.md
+./backend
+./backend/backend.log
+./backend/package-lock.json
+./backend/package.json
+./backend/src
+./backend/src/db.ts
+./backend/src/server.ts
+./gradle
+./gradlew
+./gradlew.bat
+./mod-core
+./mod-core/src
+./mod-core/src/main
+./mod-core/src/main/java
+./mod-core/src/main/java/com
+./mod-core/src/main/java/com/joinster
+./mod-core/src/main/java/com/joinster/core
+./mod-core/src/main/java/com/joinster/core/AutoLoginVault.java
+./mod-core/src/main/java/com/joinster/core/FriendEntry.java
+./mod-core/src/main/java/com/joinster/core/LanTunnelManager.java
+./mod-core/src/main/java/com/joinster/core/SocialClient.java
+./mod-core/src/main/java/com/joinster/core/VoiceCallManager.java
+./mod-fabric-1.20.1
+./mod-fabric-1.20.1/src
+./mod-fabric-1.20.1/src/main
+./mod-fabric-1.20.1/src/main/java
+./mod-fabric-1.20.1/src/main/java/com
+./mod-fabric-1.20.1/src/main/java/com/joinster
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/JoinsterClientMod.java
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/files
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/gui
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/mixin
+./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/skin
+./mod-fabric-1.20.1/src/main/resources
+./mod-fabric-1.20.1/src/main/resources/fabric.mod.json
+./mod-fabric-1.20.1/src/main/resources/joinster.mixins.json
+./project_dump.txt
+./settings.gradle
+
+=== FILE: ./backend/package.json ===
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "npx tsx src/server.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "uuid": "^14.0.3",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "@types/uuid": "^10.0.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
+=== FILE: ./backend/src/db.ts ===
+import Database from 'better-sqlite3';
+import path from 'path';
+import fs from 'fs';
+
+const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+
+const db = new Database(path.join(dataDir, 'joinster.db'));
+db.pragma('journal_mode = WAL');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    skin_data TEXT,
+    skin_model TEXT DEFAULT 'default',
+    playtime_minutes INTEGER DEFAULT 0,
+    worlds_hosted INTEGER DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS friendships (
+    user_id TEXT NOT NULL,
+    friend_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    notify_online INTEGER DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, friend_id)
+  );
+  CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    sender_id TEXT NOT NULL,
+    receiver_id TEXT,
+    channel TEXT DEFAULT 'DM',
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    reporter_id TEXT NOT NULL,
+    reported_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence TEXT,
+    created_at INTEGER NOT NULL
+  );
+`);
+
+export default db;
+
+=== FILE: ./backend/src/server.ts ===
+import http from 'http';
+import { WebSocketServer, WebSocket } from 'ws';
+import { v4 as uuidv4 } from 'uuid';
+import bcrypt from 'bcryptjs';
+import db from './db';
+
+interface ActiveClient {
+  ws: WebSocket;
+  userId: string;
+  username: string;
+  status: 'ONLINE' | 'IN_WORLD' | 'ON_SERVER';
+  allowJoiningInWorld: boolean;
+  worldPrivacy: 'FRIENDS' | 'INVITE_ONLY';
+  worldName?: string;
+  modInfo?: string;
+}
+
+const server = http.createServer((req, res) => { res.writeHead(200); res.end("Joinster Online"); });
+const wss = new WebSocketServer({ server });
+const onlineUsers = new Map<string, ActiveClient>();
+
+function send(ws: WebSocket, type: string, payload: any) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type, payload }));
+  }
+}
+
+function sendFriendsList(userId: string) {
+  const client = onlineUsers.get(userId);
+  if (!client) return;
+
+  const accepted = db.prepare(`
+    SELECT u.id as userId, u.username, f.notify_online as notifyOnline
+    FROM friendships f JOIN users u ON f.friend_id = u.id
+    WHERE f.user_id = ? AND f.status = 'ACCEPTED'
+  `).all(userId) as any[];
+
+  const incoming = db.prepare(`
+    SELECT u.id as userId, u.username
+    FROM friendships f JOIN users u ON f.friend_id = u.id
+    WHERE f.friend_id = ? AND f.status = 'PENDING'
+  `).all(userId) as any[];
+
+  const list = [
+    ...incoming.map(r => ({
+      userId: r.userId,
+      username: r.username,
+      relationStatus: 'PENDING_INCOMING',
+      presenceStatus: onlineUsers.has(r.userId) ? 'ONLINE' : 'OFFLINE',
+      allowJoiningInWorld: false,
+      worldName: null,
+      notifyOnline: false
+    })),
+    ...accepted.map(f => {
+      const active = onlineUsers.get(f.userId);
+      return {
+        userId: f.userId,
+        username: f.username,
+        relationStatus: 'ACCEPTED',
+        presenceStatus: active ? active.status : 'OFFLINE',
+        allowJoiningInWorld: active?.allowJoiningInWorld ?? false,
+        worldName: active?.worldName ?? null,
+        modInfo: active?.modInfo ?? null,
+        notifyOnline: Boolean(f.notifyOnline)
+      };
+    })
+  ];
+
+  send(client.ws, 'FRIENDS_LIST', { friends: list });
+}
+
+function broadcastPresence(userId: string) {
+  const friends = db.prepare(`SELECT friend_id FROM friendships WHERE user_id = ? AND status = 'ACCEPTED'`)
+    .all(userId) as { friend_id: string }[];
+  for (const f of friends) sendFriendsList(f.friend_id);
+}
+
+wss.on('connection', (ws) => {
+  let currentUserId: string | null = null;
+
+  ws.on('message', (rawData) => {
+    let msg: { type: string; payload: any };
+    try { msg = JSON.parse(rawData.toString()); } catch { return; }
+    const { type, payload } = msg;
+
+    if (type === 'AUTH_LOGIN') {
+      const { username, password, register } = payload;
+      if (!username || !password) return send(ws, 'AUTH_ERROR', { message: 'Enter username & password.' });
+      let user = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as any;
+
+      if (register) {
+        if (user) return send(ws, 'AUTH_ERROR', { message: 'Username already taken.' });
+        const id = uuidv4();
+        const hash = bcrypt.hashSync(password, 10);
+        db.prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)')
+          .run(id, username, hash, Date.now());
+        user = { id, username };
+      } else {
+        if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+          return send(ws, 'AUTH_ERROR', { message: 'Invalid username or password.' });
+        }
+      }
+
+      currentUserId = user.id;
+      onlineUsers.set(user.id, {
+        ws, userId: user.id, username: user.username,
+        status: 'ONLINE', allowJoiningInWorld: false, worldPrivacy: 'FRIENDS'
+      });
+
+      const watchers = db.prepare(`SELECT user_id FROM friendships WHERE friend_id = ? AND status = 'ACCEPTED' AND notify_online = 1`)
+        .all(user.id) as { user_id: string }[];
+      for (const w of watchers) {
+        const wc = onlineUsers.get(w.user_id);
+        if (wc) send(wc.ws, 'TOAST_INFO', { message: `${user.username} is now online!` });
+      }
+
+      send(ws, 'AUTH_SUCCESS', { userId: user.id, username: user.username });
+      sendFriendsList(user.id);
+      broadcastPresence(user.id);
+      return;
+    }
+
+    if (!currentUserId) return send(ws, 'TOAST_ERROR', { message: 'Please log in first!' });
+    const me = onlineUsers.get(currentUserId)!;
+
+    if (type === 'GET_FRIENDS') return sendFriendsList(currentUserId);
+
+    if (type === 'FRIEND_ACTION') {
+      const { action, targetUsername, targetUserId } = payload;
+      const target = targetUserId
+        ? db.prepare('SELECT id, username FROM users WHERE id = ?').get(targetUserId) as any
+        : db.prepare('SELECT id, username FROM users WHERE username = ?').get(targetUsername) as any;
+
+      if (!target || target.id === currentUserId) return send(ws, 'TOAST_ERROR', { message: 'Player not found.' });
+      const now = Date.now();
+
+      if (action === 'REQUEST') {
+        const blocked = db.prepare(`SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'BLOCKED'`).get(target.id, currentUserId);
+        if (blocked) return;
+        db.prepare(`INSERT OR REPLACE INTO friendships (user_id, friend_id, status, updated_at) VALUES (?, ?, 'PENDING', ?)`).run(currentUserId, target.id, now);
+        send(ws, 'TOAST_INFO', { message: `Sent friend request to ${target.username}` });
+        const tc = onlineUsers.get(target.id);
+        if (tc) {
+          send(tc.ws, 'FRIEND_REQUEST_RECEIVED', { fromId: currentUserId, fromName: me.username });
+          sendFriendsList(target.id);
+        }
+      } else if (action === 'ACCEPT') {
+        db.prepare(`INSERT OR REPLACE INTO friendships (user_id, friend_id, status, updated_at) VALUES (?, ?, 'ACCEPTED', ?)`).run(currentUserId, target.id, now);
+        db.prepare(`INSERT OR REPLACE INTO friendships (user_id, friend_id, status, updated_at) VALUES (?, ?, 'ACCEPTED', ?)`).run(target.id, currentUserId, now);
+        send(ws, 'TOAST_INFO', { message: `You are now friends with ${target.username}!` });
+        sendFriendsList(currentUserId);
+        sendFriendsList(target.id);
+      } else if (action === 'UNFRIEND') {
+        db.prepare(`DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`).run(currentUserId, target.id, target.id, currentUserId);
+        send(ws, 'TOAST_INFO', { message: `Unfriended ${target.username}.` });
+        sendFriendsList(currentUserId);
+        sendFriendsList(target.id);
+      } else if (action === 'BLOCK') {
+        db.prepare(`DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`).run(currentUserId, target.id, target.id, currentUserId);
+        db.prepare(`INSERT INTO friendships (user_id, friend_id, status, updated_at) VALUES (?, ?, 'BLOCKED', ?)`).run(currentUserId, target.id, now);
+        send(ws, 'TOAST_INFO', { message: `Blocked ${target.username}.` });
+        sendFriendsList(currentUserId);
+        sendFriendsList(target.id);
+      } else if (action === 'TOGGLE_NOTIFY') {
+        db.prepare(`UPDATE friendships SET notify_online = CASE WHEN notify_online = 1 THEN 0 ELSE 1 END WHERE user_id = ? AND friend_id = ?`).run(currentUserId, target.id);
+        sendFriendsList(currentUserId);
+      }
+    }
+
+    if (type === 'UPDATE_MOD_INFO') {
+      me.modInfo = String(payload.modInfo || '').slice(0, 500);
+      broadcastPresence(currentUserId);
+    }
+    if (type === 'SEND_CHAT') {
+      const { targetUserId, channel, content } = payload;
+      if (!content || content.length > 500) return;
+      const ch = channel === 'GLOBAL' ? 'GLOBAL' : 'DM';
+      const msgId = uuidv4();
+      const timestamp = Date.now();
+      if (ch === 'GLOBAL') {
+        db.prepare('INSERT INTO messages (id, sender_id, receiver_id, channel, content, created_at) VALUES (?, ?, NULL, ?, ?, ?)').run(msgId, currentUserId, 'GLOBAL', content, timestamp);
+        const pkt = { id: msgId, channel: 'GLOBAL', fromId: currentUserId, fromName: me.username, content, timestamp };
+        for (const [, c] of onlineUsers) send(c.ws, 'CHAT_MESSAGE', pkt);
+        return;
+      }
+      const isFriend = db.prepare(`SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'ACCEPTED'`).get(currentUserId, targetUserId);
+      if (!isFriend) return send(ws, 'TOAST_ERROR', { message: 'Select a friend first!' });
+      db.prepare('INSERT INTO messages (id, sender_id, receiver_id, channel, content, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(msgId, currentUserId, targetUserId, 'DM', content, timestamp);
+      const chatPacket = { id: msgId, channel: 'DM', fromId: currentUserId, fromName: me.username, toId: targetUserId, content, timestamp };
+      send(ws, 'CHAT_MESSAGE', chatPacket);
+      const recipient = onlineUsers.get(targetUserId);
+      if (recipient) send(recipient.ws, 'CHAT_MESSAGE', chatPacket);
+    }
+
+    if (type === 'UPDATE_WORLD_STATUS') {
+      me.status = payload.status;
+      me.allowJoiningInWorld = Boolean(payload.allowJoiningInWorld);
+      me.worldPrivacy = payload.worldPrivacy || 'FRIENDS';
+      me.worldName = payload.worldName;
+      broadcastPresence(currentUserId);
+    }
+
+    if (type === 'INVITE_FRIEND') {
+      const tc = onlineUsers.get(payload.targetUserId);
+      if (tc) {
+        send(tc.ws, 'TOAST_INFO', { message: `${me.username} invited you to join their world!` });
+        send(ws, 'TOAST_INFO', { message: 'Invite sent!' });
+      }
+    }
+
+    if (type === 'GET_STATS') {
+      const stats = db.prepare('SELECT id, username, playtime_minutes, worlds_hosted, created_at FROM users WHERE id = ?').get(payload.targetUserId);
+      send(ws, 'USER_STATS', stats);
+    }
+
+    if (type === 'REPORT_USER') {
+      db.prepare('INSERT INTO reports (id, reporter_id, reported_id, reason, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(uuidv4(), currentUserId, payload.targetUserId, payload.reason, payload.evidence || '', Date.now());
+      send(ws, 'TOAST_INFO', { message: 'Report submitted for review.' });
+    }
+
+    if (type === 'UPLOAD_SKIN') {
+      const { skinData, skinModel } = payload;
+      if (!skinData || skinData.length > 35000) return send(ws, 'TOAST_ERROR', { message: 'Skin PNG too large (max 24KB).' });
+      const model = skinModel === 'slim' ? 'slim' : 'default';
+      db.prepare('UPDATE users SET skin_data = ?, skin_model = ? WHERE id = ?').run(skinData, model, currentUserId);
+      send(ws, 'TOAST_INFO', { message: 'Skin updated & synced!' });
+      for (const [, c] of onlineUsers) send(c.ws, 'SKIN_DATA', { username: me.username, skinData, skinModel: model });
+    }
+
+    if (type === 'GET_SKIN') {
+      const row = db.prepare('SELECT username, skin_data, skin_model FROM users WHERE LOWER(username) = LOWER(?)').get(payload.username) as any;
+      if (row && row.skin_data) send(ws, 'SKIN_DATA', { username: row.username, skinData: row.skin_data, skinModel: row.skin_model || 'default' });
+    }
+
+    if (type === 'SEND_FILE_SHARE') {
+      const { targetUserId, kind, fileName, fileBase64 } = payload;
+      if (!fileBase64 || fileBase64.length > 15000000) return send(ws, 'TOAST_ERROR', { message: 'File too large (max 10MB).' });
+      const tc = onlineUsers.get(targetUserId);
+      if (!tc) return send(ws, 'TOAST_ERROR', { message: 'Friend is offline.' });
+      send(tc.ws, 'RECEIVE_FILE_SHARE', { fromId: currentUserId, fromName: me.username, kind, fileName, fileBase64 });
+      send(ws, 'TOAST_INFO', { message: `Sent ${fileName} to ${tc.username}!` });
+    }
+
+    if (type === 'VOICE_SIGNAL') {
+      const tc = onlineUsers.get(payload.targetUserId);
+      if (!tc) return send(ws, 'TOAST_ERROR', { message: 'Friend is offline.' });
+      send(tc.ws, 'VOICE_SIGNAL', { fromId: currentUserId, fromName: me.username, signal: payload.signal });
+    }
+    if (type === 'VOICE_AUDIO') {
+      const tc = onlineUsers.get(payload.targetUserId);
+      if (tc) send(tc.ws, 'VOICE_AUDIO', { fromId: currentUserId, audioBase64: payload.audioBase64 });
+    }
+
+    if (type === 'TUNNEL_DATA') {
+      const peer = onlineUsers.get(payload.targetUserId);
+      if (peer) send(peer.ws, 'TUNNEL_DATA', { fromUserId: currentUserId, connectionId: payload.connectionId, dataBase64: payload.dataBase64 });
+    }
+  });
+
+  ws.on('close', () => {
+    if (currentUserId) {
+      onlineUsers.delete(currentUserId);
+      broadcastPresence(currentUserId);
+    }
+  });
+});
+
+const PORT = Number(process.env.PORT) || 8080;
+server.listen(PORT, '0.0.0.0', () => console.log(`Joinster Backend running on port ${PORT}`));
+
+=== FILE: ./gradle/wrapper/gradle-wrapper.properties ===
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.8-bin.zip
+networkTimeout=10000
+retries=0
+retryBackOffMs=500
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+=== FILE: ./mod-core/src/main/java/com/joinster/core/AutoLoginVault.java ===
+package com.joinster.core;
+
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+
+public class AutoLoginVault {
+    private static final Gson GSON = new Gson();
+    private final Path storageFile;
+    private final SecretKeySpec secretKey;
+    private Map<String, ServerCredential> entries = new HashMap<>();
+
+    public static class ServerCredential {
+        public String encryptedPassword;
+        public boolean autoSendOnJoin;
+    }
+
+    public AutoLoginVault(Path configDir, String userSecretSeed) throws Exception {
+        this.storageFile = configDir.resolve("joinster_vault.json");
+        byte[] key = MessageDigest.getInstance("SHA-256")
+                .digest(userSecretSeed.getBytes(StandardCharsets.UTF_8));
+        this.secretKey = new SecretKeySpec(Arrays.copyOf(key, 16), "AES");
+        load();
+    }
+
+    public void savePassword(String serverIp, String rawPassword, boolean autoSend) throws Exception {
+        ServerCredential cred = new ServerCredential();
+        cred.encryptedPassword = encrypt(rawPassword);
+        cred.autoSendOnJoin = autoSend;
+        entries.put(serverIp.toLowerCase(), cred);
+        Files.writeString(storageFile, GSON.toJson(entries));
+    }
+
+    public String getDecryptedPassword(String serverIp) throws Exception {
+        ServerCredential cred = entries.get(serverIp.toLowerCase());
+        return cred == null ? null : decrypt(cred.encryptedPassword);
+    }
+
+    public boolean shouldAutoSend(String serverIp) {
+        ServerCredential cred = entries.get(serverIp.toLowerCase());
+        return cred != null && cred.autoSendOnJoin;
+    }
+
+    private void load() throws Exception {
+        if (Files.exists(storageFile)) {
+            String json = Files.readString(storageFile);
+            entries = GSON.fromJson(json, new TypeToken<Map<String, ServerCredential>>(){}.getType());
+            if (entries == null) entries = new HashMap<>();
+        }
+    }
+
+    private String encrypt(String plain) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES");
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey);
+        return Base64.getEncoder().encodeToString(cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private String decrypt(String encoded) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES");
+        cipher.init(Cipher.DECRYPT_MODE, secretKey);
+        return new String(cipher.doFinal(Base64.getDecoder().decode(encoded)), StandardCharsets.UTF_8);
+    }
+}
+
+=== FILE: ./mod-core/src/main/java/com/joinster/core/FriendEntry.java ===
+package com.joinster.core;
+
+public class FriendEntry {
+    public String userId;
+    public String username;
+    public String relationStatus;
+    public String presenceStatus;
+    public boolean allowJoiningInWorld;
+    public String worldName;
+    public String modInfo;
+    public boolean notifyOnline;
+}
+
+=== FILE: ./mod-core/src/main/java/com/joinster/core/LanTunnelManager.java ===
+package com.joinster.core;
+
+import com.google.gson.JsonObject;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.Base64;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class LanTunnelManager {
+    private final SocialClient client;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final Map<String, Socket> activeSockets = new ConcurrentHashMap<>();
+    private ServerSocket guestProxyServer;
+
+    public LanTunnelManager(SocialClient client) { this.client = client; }
+
+    public void handleIncomingTunnelData(String fromUserId, String connectionId, String dataBase64, int localLanPort) {
+        try {
+            byte[] bytes = Base64.getDecoder().decode(dataBase64);
+            Socket localSocket = activeSockets.computeIfAbsent(connectionId, id -> {
+                try {
+                    Socket s = new Socket("127.0.0.1", localLanPort);
+                    startPump(s, fromUserId, id);
+                    return s;
+                } catch (Exception e) { throw new RuntimeException(e); }
+            });
+            OutputStream out = localSocket.getOutputStream();
+            out.write(bytes);
+            out.flush();
+        } catch (Exception e) { closeConnection(connectionId); }
+    }
+
+    public int startGuestLocalProxy(String hostUserId) throws Exception {
+        if (guestProxyServer != null && !guestProxyServer.isClosed()) guestProxyServer.close();
+        guestProxyServer = new ServerSocket(0);
+        int assignedPort = guestProxyServer.getLocalPort();
+        pool.submit(() -> {
+            while (!guestProxyServer.isClosed()) {
+                try {
+                    Socket mc = guestProxyServer.accept();
+                    String id = UUID.randomUUID().toString();
+                    activeSockets.put(id, mc);
+                    startPump(mc, hostUserId, id);
+                } catch (Exception ignored) {}
+            }
+        });
+        return assignedPort;
+    }
+
+    public void handleGuestReceiveData(String connectionId, String dataBase64) {
+        try {
+            Socket s = activeSockets.get(connectionId);
+            if (s != null && !s.isClosed()) {
+                s.getOutputStream().write(Base64.getDecoder().decode(dataBase64));
+                s.getOutputStream().flush();
+            }
+        } catch (Exception e) { closeConnection(connectionId); }
+    }
+
+    private void startPump(Socket socket, String peerUserId, String connectionId) {
+        pool.submit(() -> {
+            byte[] buffer = new byte[16384];
+            try (InputStream in = socket.getInputStream()) {
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    byte[] slice = new byte[read];
+                    System.arraycopy(buffer, 0, slice, 0, read);
+                    JsonObject p = new JsonObject();
+                    p.addProperty("targetUserId", peerUserId);
+                    p.addProperty("connectionId", connectionId);
+                    p.addProperty("dataBase64", Base64.getEncoder().encodeToString(slice));
+                    client.sendPacket("TUNNEL_DATA", p);
+                }
+            } catch (Exception ignored) {} finally { closeConnection(connectionId); }
+        });
+    }
+
+    public void closeConnection(String connectionId) {
+        Socket s = activeSockets.remove(connectionId);
+        if (s != null) try { s.close(); } catch (Exception ignored) {}
+    }
+}
+
+=== FILE: ./mod-core/src/main/java/com/joinster/core/SocialClient.java ===
+package com.joinster.core;
+
+import com.google.gson.*;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.handshake.ServerHandshake;
+import javax.net.ssl.SSLContext;
+import java.net.URI;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+public class SocialClient {
+    private static final Gson GSON = new Gson();
+    private WebSocketClient ws;
+    private Consumer<JsonObject> eventListener;
+
+    public String loggedInUserId = null, loggedInUsername = null, lastStatusMessage = "Not logged in", localModInfo = "";
+    public int activeLanPort = -1;
+    public final List<FriendEntry> friends = new CopyOnWriteArrayList<>();
+    public final List<String> globalChatHistory = new CopyOnWriteArrayList<>();
+    public final Map<String, List<String>> dmHistory = new ConcurrentHashMap<>();
+    public void connect(String serverUrl, Consumer<JsonObject> onPacketReceived) {
+        this.eventListener = onPacketReceived;
+        try {
+            if (ws != null) try { ws.close(); } catch (Exception ignored) {}
+            ws = new WebSocketClient(new URI(serverUrl), Map.of("User-Agent", "Joinster-Mod/1.0")) {
+                @Override
+                public void onOpen(ServerHandshake h) {
+                    lastStatusMessage = "Connected! Please Login or Register.";
+                    new Thread(() -> {
+                        while (isOpen()) { try { Thread.sleep(20000); sendPacket("PING", new JsonObject()); } catch (Exception ignored) {} }
+                    }, "Joinster-KeepAlive").start();
+                }
+                @Override
+                public void onMessage(String m) {
+                    JsonObject json = GSON.fromJson(m, JsonObject.class);
+                    handleInternalState(json);
+                    if (eventListener != null) eventListener.accept(json);
+                }
+                @Override
+                public void onClose(int c, String r, boolean rem) {
+                    lastStatusMessage = "Waking server, reconnecting... (" + c + ")";
+                    new Thread(() -> { try { Thread.sleep(3000); SocialClient.this.connect(serverUrl, eventListener); } catch (Exception ignored) {} }, "Joinster-Reconnect").start();
+                }
+                @Override
+                public void onError(Exception ex) { lastStatusMessage = "Connection error: " + ex.getMessage(); }
+            };
+            if (serverUrl.startsWith("wss://")) ws.setSocketFactory(SSLContext.getDefault().getSocketFactory());
+            ws.connect();
+        } catch (Exception e) { lastStatusMessage = "Invalid server URL."; }
+    }
+
+    private void handleInternalState(JsonObject json) {
+        String type = json.get("type").getAsString();
+        JsonObject p = json.has("payload") && json.get("payload").isJsonObject() ? json.getAsJsonObject("payload") : new JsonObject();
+        switch (type) {
+            case "AUTH_SUCCESS" -> {
+                loggedInUserId = p.get("userId").getAsString();
+                loggedInUsername = p.get("username").getAsString();
+                lastStatusMessage = "Logged in as " + loggedInUsername;
+                if (!localModInfo.isEmpty()) sendModInfo(localModInfo);
+                refreshFriends();
+            }
+            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> { if (p.has("message")) lastStatusMessage = p.get("message").getAsString(); }
+            case "FRIENDS_LIST" -> {
+                friends.clear();
+                for (JsonElement el : p.getAsJsonArray("friends")) friends.add(GSON.fromJson(el, FriendEntry.class));
+            }
+            case "FRIEND_REQUEST_RECEIVED" -> { lastStatusMessage = "Friend request from " + p.get("fromName").getAsString() + "!"; refreshFriends(); }
+            case "CHAT_MESSAGE" -> {
+                String ch = p.has("channel") ? p.get("channel").getAsString() : "DM";
+                String line = p.get("fromName").getAsString() + ": " + p.get("content").getAsString();
+                if ("GLOBAL".equals(ch)) globalChatHistory.add(line);
+                else {
+                    String fromId = p.get("fromId").getAsString();
+                    String peerId = fromId.equals(loggedInUserId) ? p.get("toId").getAsString() : fromId;
+                    dmHistory.computeIfAbsent(peerId, k -> new CopyOnWriteArrayList<>()).add(line);
+                }
+            }
+            case "USER_STATS" -> lastStatusMessage = p.get("username").getAsString() + " | Playtime: " + p.get("playtime_minutes").getAsInt() + "m | Worlds: " + p.get("worlds_hosted").getAsInt();
+        }
+    }
+
+    public void sendPacket(String type, JsonObject payload) {
+        if (ws != null && ws.isOpen()) {
+            JsonObject root = new JsonObject(); root.addProperty("type", type); root.add("payload", payload); ws.send(GSON.toJson(root));
+        } else lastStatusMessage = "Not connected to backend server!";
+    }
+    public void sendModInfo(String info) { this.localModInfo = info; JsonObject o = new JsonObject(); o.addProperty("modInfo", info); sendPacket("UPDATE_MOD_INFO", o); }
+    public void login(String u, String p, boolean reg) { JsonObject o = new JsonObject(); o.addProperty("username", u); o.addProperty("password", p); o.addProperty("register", reg); sendPacket("AUTH_LOGIN", o); }
+    public void refreshFriends() { sendPacket("GET_FRIENDS", new JsonObject()); }
+    public void friendAction(String action, String target, boolean byName) { JsonObject o = new JsonObject(); o.addProperty("action", action); if (byName) o.addProperty("targetUsername", target); else o.addProperty("targetUserId", target); sendPacket("FRIEND_ACTION", o); refreshFriends(); }
+    public void sendChatMessage(String targetUserId, String channel, String content) { JsonObject o = new JsonObject(); o.addProperty("targetUserId", targetUserId); o.addProperty("channel", channel); o.addProperty("content", content); sendPacket("SEND_CHAT", o); }
+    public void setAllowJoiningInWorld(boolean allow, String worldName, String privacy) { JsonObject o = new JsonObject(); o.addProperty("status", allow ? "IN_WORLD" : "ONLINE"); o.addProperty("allowJoiningInWorld", allow); o.addProperty("worldName", worldName); o.addProperty("worldPrivacy", privacy); sendPacket("UPDATE_WORLD_STATUS", o); }
+    public void inviteFriend(String id) { JsonObject o = new JsonObject(); o.addProperty("targetUserId", id); sendPacket("INVITE_FRIEND", o); }
+    public void requestStats(String id) { JsonObject o = new JsonObject(); o.addProperty("targetUserId", id); sendPacket("GET_STATS", o); }
+    public void reportUser(String id, String reason, String ev) { JsonObject o = new JsonObject(); o.addProperty("targetUserId", id); o.addProperty("reason", reason); o.addProperty("evidence", ev); sendPacket("REPORT_USER", o); }
+}
+
+=== FILE: ./mod-core/src/main/java/com/joinster/core/VoiceCallManager.java ===
+package com.joinster.core;
+
+import com.google.gson.JsonObject;
+import javax.sound.sampled.*;
+import java.util.Base64;
+
+public class VoiceCallManager {
+    private static final AudioFormat FORMAT = new AudioFormat(16000.0f, 16, 1, true, false);
+    private final SocialClient client;
+    public volatile String activePeerId = null, activePeerName = null, incomingFromId = null, incomingFromName = null;
+    public volatile boolean muted = false, deafened = false;
+    private volatile boolean running = false;
+    private SourceDataLine speaker;
+
+    public VoiceCallManager(SocialClient client) { this.client = client; }
+
+    public void startCall(String peerId, String peerName) {
+        if (running) endCall();
+        activePeerId = peerId; activePeerName = peerName;
+        sendSignal(peerId, "RING");
+        client.lastStatusMessage = "Calling " + peerName + "...";
+    }
+
+    public void acceptIncomingCall() {
+        if (incomingFromId == null) return;
+        activePeerId = incomingFromId; activePeerName = incomingFromName;
+        incomingFromId = null; incomingFromName = null;
+        sendSignal(activePeerId, "ACCEPT");
+        beginAudioStreams();
+    }
+
+    public void endCall() {
+        String peer = activePeerId != null ? activePeerId : incomingFromId;
+        if (peer != null) sendSignal(peer, "END");
+        stopAudioStreams();
+    }
+    public void handleSignal(String fromId, String fromName, String signal) {
+        if ("RING".equals(signal)) {
+            incomingFromId = fromId; incomingFromName = fromName;
+            client.lastStatusMessage = "Incoming voice call from " + fromName + "!";
+        } else if ("ACCEPT".equals(signal) && fromId.equals(activePeerId)) {
+            client.lastStatusMessage = "Connected voice call with " + activePeerName;
+            beginAudioStreams();
+        } else if ("END".equals(signal)) {
+            client.lastStatusMessage = "Voice call ended.";
+            stopAudioStreams();
+        }
+    }
+
+    public void handleIncomingAudio(String fromId, String base64) {
+        if (!running || deafened || speaker == null || !fromId.equals(activePeerId)) return;
+        byte[] pcm = Base64.getDecoder().decode(base64);
+        speaker.write(pcm, 0, pcm.length);
+    }
+
+    private void beginAudioStreams() {
+        running = true;
+        new Thread(() -> {
+            try {
+                speaker = AudioSystem.getSourceDataLine(FORMAT);
+                speaker.open(FORMAT, 4096); speaker.start();
+                TargetDataLine mic = AudioSystem.getTargetDataLine(FORMAT);
+                mic.open(FORMAT, 2048); mic.start();
+                byte[] buf = new byte[640];
+                while (running && activePeerId != null) {
+                    int n = mic.read(buf, 0, buf.length);
+                    if (n > 0 && !muted) {
+                        JsonObject p = new JsonObject();
+                        p.addProperty("targetUserId", activePeerId);
+                        p.addProperty("audioBase64", Base64.getEncoder().encodeToString(buf));
+                        client.sendPacket("VOICE_AUDIO", p);
+                    }
+                }
+                mic.stop(); mic.close();
+            } catch (Exception e) { client.lastStatusMessage = "Mic/Audio error: " + e.getMessage(); stopAudioStreams(); }
+        }, "Joinster-Voice").start();
+    }
+
+    private void stopAudioStreams() {
+        running = false; activePeerId = null; activePeerName = null; incomingFromId = null; incomingFromName = null;
+        if (speaker != null) { try { speaker.stop(); speaker.close(); } catch (Exception ignored) {} speaker = null; }
+    }
+
+    private void sendSignal(String targetId, String sig) {
+        JsonObject p = new JsonObject(); p.addProperty("targetUserId", targetId); p.addProperty("signal", sig);
+        client.sendPacket("VOICE_SIGNAL", p);
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/JoinsterClientMod.java ===
+package com.joinster.fabric;
+
+import com.joinster.core.*;
+import com.joinster.fabric.files.PackAndModManager;
+import com.joinster.fabric.gui.JoinsterHubScreen;
+import com.joinster.fabric.skin.SkinManager;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import org.lwjgl.glfw.GLFW;
+import java.util.stream.Collectors;
+
+public class JoinsterClientMod implements ClientModInitializer {
+    public static final SocialClient SOCIAL = new SocialClient();
+    public static final LanTunnelManager TUNNEL = new LanTunnelManager(SOCIAL);
+    public static final VoiceCallManager VOICE = new VoiceCallManager(SOCIAL);
+    public static AutoLoginVault VAULT;
+    public static KeyBinding openHubKey;
+    public static String backendUrl = "wss://https://onrender.com";
+
+    public static String detectModSetup() {
+        String mcVer = MinecraftClient.getInstance().getGameVersion();
+        String mods = FabricLoader.getInstance().getAllMods().stream()
+            .map(m -> m.getMetadata().getId())
+            .filter(id -> !id.startsWith("fabric-") && !id.equals("minecraft") && !id.equals("java") && !id.equals("fabricloader") && !id.equals("mixinextras"))
+            .sorted().collect(Collectors.joining(", "));
+        return "Fabric " + mcVer + " | Mods: " + (mods.isEmpty() ? "None" : mods);
+    }
+    public static void connectToBackend(String url) {
+        SOCIAL.localModInfo = detectModSetup();
+        SOCIAL.connect(url, packet -> {
+            String type = packet.get("type").getAsString();
+            var p = packet.has("payload") && packet.get("payload").isJsonObject() ? packet.getAsJsonObject("payload") : null;
+            if ("TUNNEL_DATA".equals(type) && p != null) {
+                String from = p.get("fromUserId").getAsString(), cid = p.get("connectionId").getAsString(), b64 = p.get("dataBase64").getAsString();
+                if (SOCIAL.activeLanPort > 0) TUNNEL.handleIncomingTunnelData(from, cid, b64, SOCIAL.activeLanPort);
+                else TUNNEL.handleGuestReceiveData(cid, b64);
+            } else if ("SKIN_DATA".equals(type) && p != null) {
+                SkinManager.registerSkinTexture(p.get("username").getAsString(), p.get("skinData").getAsString(), p.has("skinModel") ? p.get("skinModel").getAsString() : "default");
+            } else if ("RECEIVE_FILE_SHARE".equals(type) && p != null) {
+                PackAndModManager.handleIncomingFile(p.get("fromName").getAsString(), p.get("kind").getAsString(), p.get("fileName").getAsString(), p.get("fileBase64").getAsString());
+            } else if ("VOICE_SIGNAL".equals(type) && p != null) {
+                VOICE.handleSignal(p.get("fromId").getAsString(), p.get("fromName").getAsString(), p.get("signal").getAsString());
+            } else if ("VOICE_AUDIO".equals(type) && p != null) {
+                VOICE.handleIncomingAudio(p.get("fromId").getAsString(), p.get("audioBase64").getAsString());
+            }
+        });
+    }
+
+    @Override
+    public void onInitializeClient() {
+        SkinManager.getSkinsDir();
+        try { VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed"); } catch (Exception e) { e.printStackTrace(); }
+        connectToBackend(backendUrl);
+        openHubKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.joinster.open_hub", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.joinster"));
+        ClientPlayConnectionEvents.JOIN.register((h, s, client) -> {
+            ServerInfo info = client.getCurrentServerEntry();
+            if (info != null && VAULT != null && VAULT.shouldAutoSend(info.address)) {
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(1500);
+                        String pass = VAULT.getDecryptedPassword(info.address);
+                        if (pass != null && !pass.isEmpty() && client.player != null) client.execute(() -> client.player.networkHandler.sendChatCommand("login " + pass));
+                    } catch (Exception e) { e.printStackTrace(); }
+                }, "Joinster-AutoLogin").start();
+            }
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> { if (SOCIAL.activeLanPort > 0) { SOCIAL.activeLanPort = -1; SOCIAL.setAllowJoiningInWorld(false, null, "FRIENDS"); } });
+        ClientTickEvents.END_CLIENT_TICK.register(c -> { while (openHubKey.wasPressed()) c.setScreen(new JoinsterHubScreen(c.currentScreen)); });
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/files/PackAndModManager.java ===
+package com.joinster.fabric.files;
+
+import com.google.gson.JsonObject;
+import com.joinster.fabric.JoinsterClientMod;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import java.io.*;
+import java.net.URI;
+import java.nio.file.*;
+import java.util.*;
+
+public class PackAndModManager {
+    public static volatile boolean restartRequired = false;
+    public static volatile String lastDownloadedMod = "";
+
+    public static Path getPacksDir() { return FabricLoader.getInstance().getGameDir().resolve("resourcepacks"); }
+    public static Path getModsDir() { return FabricLoader.getInstance().getGameDir().resolve("mods"); }
+
+    public static List<File> listFiles(Path dir, String ext) {
+        File[] arr = dir.toFile().listFiles((d, n) -> n.toLowerCase().endsWith(ext));
+        if (arr == null) return List.of();
+        Arrays.sort(arr);
+        return Arrays.asList(arr);
+    }
+
+    public static void sendFileToFriend(String targetUserId, String kind, File file) {
+        new Thread(() -> {
+            try {
+                byte[] data = Files.readAllBytes(file.toPath());
+                if (data.length > 10 * 1024 * 1024) { JoinsterClientMod.SOCIAL.lastStatusMessage = "File too large (max 10MB)!"; return; }
+                JsonObject p = new JsonObject();
+                p.addProperty("targetUserId", targetUserId);
+                p.addProperty("kind", kind);
+                p.addProperty("fileName", file.getName());
+                p.addProperty("fileBase64", Base64.getEncoder().encodeToString(data));
+                JoinsterClientMod.SOCIAL.sendPacket("SEND_FILE_SHARE", p);
+            } catch (Exception e) { JoinsterClientMod.SOCIAL.lastStatusMessage = "Failed to send: " + e.getMessage(); }
+        }, "Joinster-FileSend").start();
+    }
+    public static void handleIncomingFile(String fromName, String kind, String rawName, String base64) {
+        try {
+            String safeName = new File(rawName).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+            byte[] bytes = Base64.getDecoder().decode(base64);
+            if ("PACK".equals(kind)) {
+                Files.createDirectories(getPacksDir());
+                Files.write(getPacksDir().resolve(safeName), bytes);
+                MinecraftClient mc = MinecraftClient.getInstance();
+                mc.execute(() -> {
+                    mc.getResourcePackManager().scanPacks();
+                    mc.getResourcePackManager().enable("file/" + safeName);
+                    mc.reloadResources();
+                });
+                JoinsterClientMod.SOCIAL.lastStatusMessage = "Applied texture pack from " + fromName + ": " + safeName;
+            } else if ("MOD".equals(kind) && safeName.endsWith(".jar")) {
+                Files.createDirectories(getModsDir());
+                Files.write(getModsDir().resolve(safeName), bytes);
+                lastDownloadedMod = safeName;
+                restartRequired = true;
+                JoinsterClientMod.SOCIAL.lastStatusMessage = "Received mod " + safeName + " from " + fromName + " - RESTART GAME!";
+            }
+        } catch (Exception e) { JoinsterClientMod.SOCIAL.lastStatusMessage = "File save error: " + e.getMessage(); }
+    }
+
+    public static void downloadModFromUrl(String urlStr) {
+        new Thread(() -> {
+            try {
+                JoinsterClientMod.SOCIAL.lastStatusMessage = "Downloading mod...";
+                URI uri = URI.create(urlStr.trim());
+                String pathName = new File(uri.getPath()).getName();
+                String safeName = (pathName.endsWith(".jar") ? pathName : "joinster_mod_" + System.currentTimeMillis() + ".jar").replaceAll("[^a-zA-Z0-9._-]", "_");
+                try (InputStream in = uri.toURL().openStream()) {
+                    Files.createDirectories(getModsDir());
+                    Files.copy(in, getModsDir().resolve(safeName), StandardCopyOption.REPLACE_EXISTING);
+                }
+                lastDownloadedMod = safeName;
+                restartRequired = true;
+                JoinsterClientMod.SOCIAL.lastStatusMessage = "Downloaded " + safeName + "! Restart Minecraft to load it.";
+            } catch (Exception e) { JoinsterClientMod.SOCIAL.lastStatusMessage = "Download failed: " + e.getMessage(); }
+        }, "Joinster-ModDownload").start();
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/gui/JoinsterHubScreen.java ===
+package com.joinster.fabric.gui;
+
+import com.joinster.core.FriendEntry;
+import com.joinster.fabric.JoinsterClientMod;
+import com.joinster.fabric.files.PackAndModManager;
+import com.joinster.fabric.skin.SkinManager;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.*;
+import net.minecraft.client.gui.widget.*;
+import net.minecraft.client.network.*;
+import net.minecraft.text.Text;
+import net.minecraft.util.*;
+import java.io.File;
+import java.util.List;
+
+public class JoinsterHubScreen extends Screen {
+    private final Screen parent;
+    private String activeTab = "FRIENDS", chatChannel = "GLOBAL", selectedFriendId = null, selectedFriendName = "None", selectedModel = "default";
+    private TextFieldWidget inputField1, inputField2;
+    private boolean allowJoiningInWorld = false;
+    private File selectedSkinFile = null;
+    private int tutorialStep = 0;
+
+    public JoinsterHubScreen(Screen parent) { super(Text.literal("Joinster Social Hub")); this.parent = parent; }
+
+    @Override
+    protected void init() {
+        int sx = 16, cx = 140;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Close [R-Shift]"), b -> { if (this.client != null) this.client.setScreen(parent); }).dimensions(sx, this.height - 30, 110, 20).build());
+        if (JoinsterClientMod.SOCIAL.loggedInUserId == null) {
+            TextFieldWidget urlBox = new TextFieldWidget(this.textRenderer, cx, 42, 175, 18, Text.literal("URL"));
+            urlBox.setMaxLength(200); urlBox.setText(JoinsterClientMod.backendUrl); this.addDrawableChild(urlBox);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Connect"), b -> {
+                JoinsterClientMod.backendUrl = urlBox.getText().trim().replace("https://", "wss://").replace("http://", "ws://");
+                JoinsterClientMod.connectToBackend(JoinsterClientMod.backendUrl);
+            }).dimensions(cx + 180, 42, 60, 18).build());
+            inputField1 = new TextFieldWidget(this.textRenderer, cx, 66, 160, 20, Text.literal("User")); inputField1.setPlaceholder(Text.literal("Choose Joinster Username")); this.addDrawableChild(inputField1);
+            inputField2 = new TextFieldWidget(this.textRenderer, cx, 94, 160, 20, Text.literal("Pass")); inputField2.setPlaceholder(Text.literal("Password")); this.addDrawableChild(inputField2);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Login"), b -> JoinsterClientMod.SOCIAL.login(inputField1.getText(), inputField2.getText(), false)).dimensions(cx, 122, 76, 20).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("New Account"), b -> JoinsterClientMod.SOCIAL.login(inputField1.getText(), inputField2.getText(), true)).dimensions(cx + 84, 122, 86, 20).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Refresh Screen"), b -> this.clearAndInit()).dimensions(cx, 150, 170, 20).build());
+            return;
+        }
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Friends & Worlds"), b -> switchTab("FRIENDS")).dimensions(sx, 34, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Chat (Global/DM)"), b -> switchTab("CHAT")).dimensions(sx, 55, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Skin Wardrobe"), b -> switchTab("SKINS")).dimensions(sx, 76, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Packs & Mods"), b -> switchTab("FILES")).dimensions(sx, 97, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Server /login"), b -> switchTab("VAULT")).dimensions(sx, 118, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Host World"), b -> switchTab("HOST")).dimensions(sx, 139, 110, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Beginner Guide"), b -> switchTab("GUIDE")).dimensions(sx, 160, 110, 18).build());
+
+        if (JoinsterClientMod.VOICE.incomingFromId != null) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Answer " + JoinsterClientMod.VOICE.incomingFromName), b -> { JoinsterClientMod.VOICE.acceptIncomingCall(); this.clearAndInit(); }).dimensions(cx, 32, 130, 16).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Decline"), b -> { JoinsterClientMod.VOICE.endCall(); this.clearAndInit(); }).dimensions(cx + 134, 32, 55, 16).build());
+        } else if (JoinsterClientMod.VOICE.activePeerId != null) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal(JoinsterClientMod.VOICE.muted ? "Unmute" : "Mute"), b -> { JoinsterClientMod.VOICE.muted = !JoinsterClientMod.VOICE.muted; this.clearAndInit(); }).dimensions(cx, 32, 55, 16).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal(JoinsterClientMod.VOICE.deafened ? "Undeafen" : "Deafen"), b -> { JoinsterClientMod.VOICE.deafened = !JoinsterClientMod.VOICE.deafened; this.clearAndInit(); }).dimensions(cx + 58, 32, 65, 16).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Hang Up"), b -> { JoinsterClientMod.VOICE.endCall(); this.clearAndInit(); }).dimensions(cx + 126, 32, 60, 16).build());
+        }
+
+        int topY = (JoinsterClientMod.VOICE.incomingFromId != null || JoinsterClientMod.VOICE.activePeerId != null) ? 52 : 34;
+        if ("FRIENDS".equals(activeTab)) {
+            inputField1 = new TextFieldWidget(this.textRenderer, cx, topY, 135, 18, Text.literal("User")); inputField1.setPlaceholder(Text.literal("Type friend name...")); this.addDrawableChild(inputField1);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Add"), b -> { JoinsterClientMod.SOCIAL.friendAction("REQUEST", inputField1.getText(), true); inputField1.setText(""); }).dimensions(cx + 139, topY, 38, 18).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Refresh"), b -> { JoinsterClientMod.SOCIAL.refreshFriends(); this.clearAndInit(); }).dimensions(cx + 181, topY, 52, 18).build());
+            int ry = topY + 24;
+            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
+                if ("PENDING_INCOMING".equals(f.relationStatus)) {
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Accept"), b -> { JoinsterClientMod.SOCIAL.friendAction("ACCEPT", f.userId, false); this.clearAndInit(); }).dimensions(cx + 110, ry, 50, 16).build());
+                } else {
+                    int bx = cx + 80;
+                    if (f.allowJoiningInWorld) { this.addDrawableChild(ButtonWidget.builder(Text.literal("Join"), b -> joinFriendWorld(f)).dimensions(bx, ry, 28, 16).build()); bx += 30; }
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Call"), b -> { JoinsterClientMod.VOICE.startCall(f.userId, f.username); this.clearAndInit(); }).dimensions(bx, ry, 28, 16).build()); bx += 30;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Mods"), b -> JoinsterClientMod.SOCIAL.lastStatusMessage = f.username + ": " + (f.modInfo != null && !f.modInfo.isEmpty() ? f.modInfo : "Unknown")).dimensions(bx, ry, 30, 16).build()); bx += 32;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("DM"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; chatChannel = "DM"; switchTab("CHAT"); }).dimensions(bx, ry, 22, 16).build()); bx += 24;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Send"), b -> { selectedFriendId = f.userId; selectedFriendName = f.username; switchTab("FILES"); }).dimensions(bx, ry, 28, 16).build()); bx += 30;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Inv"), b -> JoinsterClientMod.SOCIAL.inviteFriend(f.userId)).dimensions(bx, ry, 22, 16).build()); bx += 24;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal(f.notifyOnline ? "Bell*" : "Bell"), b -> { JoinsterClientMod.SOCIAL.friendAction("TOGGLE_NOTIFY", f.userId, false); this.clearAndInit(); }).dimensions(bx, ry, 28, 16).build()); bx += 30;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Unf"), b -> { JoinsterClientMod.SOCIAL.friendAction("UNFRIEND", f.userId, false); this.clearAndInit(); }).dimensions(bx, ry, 22, 16).build()); bx += 24;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Blk"), b -> { JoinsterClientMod.SOCIAL.friendAction("BLOCK", f.userId, false); this.clearAndInit(); }).dimensions(bx, ry, 22, 16).build()); bx += 24;
+                    this.addDrawableChild(ButtonWidget.builder(Text.literal("Rpt"), b -> JoinsterClientMod.SOCIAL.reportUser(f.userId, "Report", "")).dimensions(bx, ry, 22, 16).build());
+                }
+                ry += 21;
+            }
+        } else if ("CHAT".equals(activeTab)) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Global Chat"), b -> { chatChannel = "GLOBAL"; this.clearAndInit(); }).dimensions(cx, topY, 80, 18).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("DM: " + selectedFriendName), b -> { chatChannel = "DM"; this.clearAndInit(); }).dimensions(cx + 84, topY, 120, 18).build());
+            inputField1 = new TextFieldWidget(this.textRenderer, cx, this.height - 32, 210, 20, Text.literal("Msg"));
+            inputField1.setPlaceholder(Text.literal("GLOBAL".equals(chatChannel) ? "Message everyone online..." : "Private DM to " + selectedFriendName + "..."));
+            this.addDrawableChild(inputField1);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Send"), b -> {
+                if ("GLOBAL".equals(chatChannel) || selectedFriendId != null) { JoinsterClientMod.SOCIAL.sendChatMessage(selectedFriendId, chatChannel, inputField1.getText()); inputField1.setText(""); }
+            }).dimensions(cx + 216, this.height - 32, 55, 20).build());
+        } else if ("SKINS".equals(activeTab)) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Open Skins Folder"), b -> Util.getOperatingSystem().open(SkinManager.getSkinsDir().toFile())).dimensions(cx, topY, 118, 18).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Arms: " + ("slim".equals(selectedModel) ? "Slim (Alex)" : "Classic (Steve)")), b -> { selectedModel = "slim".equals(selectedModel) ? "default" : "slim"; this.clearAndInit(); }).dimensions(cx + 122, topY, 124, 18).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Refresh"), b -> this.clearAndInit()).dimensions(cx + 250, topY, 52, 18).build());
+            int sy = topY + 24;
+            for (File f : SkinManager.listLocalSkins()) {
+                this.addDrawableChild(ButtonWidget.builder(Text.literal((f.equals(selectedSkinFile) ? "> " : "") + f.getName()), b -> { selectedSkinFile = f; SkinManager.applyAndUploadLocalSkin(f, selectedModel); this.clearAndInit(); }).dimensions(cx, sy, 180, 18).build());
+                if ((sy += 21) > this.height - 40) break;
+            }
+        } else if ("FILES".equals(activeTab)) {
+            inputField1 = new TextFieldWidget(this.textRenderer, cx, topY, 195, 18, Text.literal("ModURL"));
+            inputField1.setMaxLength(300); inputField1.setPlaceholder(Text.literal("Direct .jar mod URL to install...")); this.addDrawableChild(inputField1);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Download"), b -> { PackAndModManager.downloadModFromUrl(inputField1.getText()); inputField1.setText(""); }).dimensions(cx + 199, topY, 60, 18).build());
+            if (PackAndModManager.restartRequired && this.client != null) {
+                this.addDrawableChild(ButtonWidget.builder(Text.literal("Restart Required! Click to Quit Game"), b -> this.client.scheduleStop()).dimensions(cx, topY + 22, 259, 18).build());
+            }
+            int fy = topY + (PackAndModManager.restartRequired ? 44 : 24);
+            for (File p : PackAndModManager.listFiles(PackAndModManager.getPacksDir(), ".zip")) {
+                this.addDrawableChild(ButtonWidget.builder(Text.literal("[Pack] " + p.getName() + " -> " + selectedFriendName), b -> { if (selectedFriendId != null) PackAndModManager.sendFileToFriend(selectedFriendId, "PACK", p); else JoinsterClientMod.SOCIAL.lastStatusMessage = "Click 'Send' next to a friend first!"; }).dimensions(cx, fy, 259, 16).build());
+                if ((fy += 19) > this.height - 40) break;
+            }
+            for (File m : PackAndModManager.listFiles(PackAndModManager.getModsDir(), ".jar")) {
+                if (fy > this.height - 40) break;
+                this.addDrawableChild(ButtonWidget.builder(Text.literal("[Mod] " + m.getName() + " -> " + selectedFriendName), b -> { if (selectedFriendId != null) PackAndModManager.sendFileToFriend(selectedFriendId, "MOD", m); else JoinsterClientMod.SOCIAL.lastStatusMessage = "Click 'Send' next to a friend first!"; }).dimensions(cx, fy, 259, 16).build());
+                fy += 19;
+            }
+        } else if ("VAULT".equals(activeTab)) {
+            inputField1 = new TextFieldWidget(this.textRenderer, cx, topY + 14, 160, 20, Text.literal("IP")); inputField1.setPlaceholder(Text.literal("e.g. play.pika-network.net")); this.addDrawableChild(inputField1);
+            inputField2 = new TextFieldWidget(this.textRenderer, cx, topY + 42, 160, 20, Text.literal("Pass")); inputField2.setPlaceholder(Text.literal("Your /login password")); this.addDrawableChild(inputField2);
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Save Auto-Login"), b -> { try { JoinsterClientMod.VAULT.savePassword(inputField1.getText(), inputField2.getText(), true); inputField2.setText(""); JoinsterClientMod.SOCIAL.lastStatusMessage = "Saved encrypted /login!"; } catch (Exception e) { e.printStackTrace(); } }).dimensions(cx, topY + 70, 160, 20).build());
+        } else if ("HOST".equals(activeTab)) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Allow Friends to Join: " + (allowJoiningInWorld ? "ON" : "OFF")), b -> { allowJoiningInWorld = !allowJoiningInWorld; JoinsterClientMod.SOCIAL.setAllowJoiningInWorld(allowJoiningInWorld, "Joinster World", "FRIENDS"); this.clearAndInit(); }).dimensions(cx, topY + 14, 180, 20).build());
+        } else if ("GUIDE".equals(activeTab)) {
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("< Prev"), b -> { tutorialStep = Math.max(0, tutorialStep - 1); this.clearAndInit(); }).dimensions(cx, this.height - 32, 70, 20).build());
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("Next >"), b -> { tutorialStep = Math.min(4, tutorialStep + 1); this.clearAndInit(); }).dimensions(cx + 76, this.height - 32, 70, 20).build());
+        }
+    }
+    private void drawSkinPaperdoll(DrawContext ctx, Identifier tex, int x, int y, boolean slim) {
+        int armW = slim ? 6 : 8;
+        ctx.fill(x - 10, y - 6, x + 58, y + 86, 0x66000000);
+        ctx.drawTexture(tex, x + 16, y, 16, 16, 8, 8, 8, 8, 64, 64);
+        ctx.drawTexture(tex, x + 16, y, 16, 16, 40, 8, 8, 8, 64, 64);
+        ctx.drawTexture(tex, x + 16, y + 16, 16, 24, 20, 20, 8, 12, 64, 64);
+        ctx.drawTexture(tex, x + 16 - armW, y + 16, armW, 24, 44, 20, slim ? 3 : 4, 12, 64, 64);
+        ctx.drawTexture(tex, x + 32, y + 16, armW, 24, 36, 52, slim ? 3 : 4, 12, 64, 64);
+        ctx.drawTexture(tex, x + 16, y + 40, 8, 24, 4, 20, 4, 12, 64, 64);
+        ctx.drawTexture(tex, x + 24, y + 40, 8, 24, 20, 52, 4, 12, 64, 64);
+    }
+
+    private void joinFriendWorld(FriendEntry friend) {
+        try {
+            int port = JoinsterClientMod.TUNNEL.startGuestLocalProxy(friend.userId);
+            String addr = "127.0.0.1:" + port;
+            if (this.client != null) ConnectScreen.connect(this, this.client, ServerAddress.parse(addr), new ServerInfo(friend.username, addr, false), false);
+        } catch (Exception e) { e.printStackTrace(); }
+    }
+
+    private void switchTab(String tab) { this.activeTab = tab; this.clearAndInit(); }
+
+    @Override
+    public void render(DrawContext ctx, int mx, int my, float delta) {
+        this.renderBackground(ctx);
+        ctx.fill(10, 10, 132, this.height - 10, 0xCC141418);
+        ctx.fill(134, 10, this.width - 10, this.height - 10, 0xAA1E1E24);
+        ctx.drawTextWithShadow(this.textRenderer, "\u00a7b\u00a7lJOINSTER", 22, 18, 0xFFFFFF);
+        ctx.drawTextWithShadow(this.textRenderer, "\u00a7e" + JoinsterClientMod.SOCIAL.lastStatusMessage, 144, 16, 0xFFFFFF);
+        int topY = (JoinsterClientMod.VOICE.incomingFromId != null || JoinsterClientMod.VOICE.activePeerId != null) ? 52 : 34;
+        if (JoinsterClientMod.SOCIAL.loggedInUserId != null && "FRIENDS".equals(activeTab)) {
+            int ry = topY + 28;
+            for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
+                String tag = "PENDING_INCOMING".equals(f.relationStatus) ? "\u00a76[Req] " : ("IN_WORLD".equals(f.presenceStatus) ? "\u00a7a\u25cf " : ("ONLINE".equals(f.presenceStatus) ? "\u00a72\u25cf " : "\u00a77\u25cf "));
+                ctx.drawTextWithShadow(this.textRenderer, tag + "\u00a7f" + f.username, 142, ry, 0xFFFFFF);
+                ry += 21;
+            }
+        } else if ("CHAT".equals(activeTab)) {
+            List<String> lines = "GLOBAL".equals(chatChannel) ? JoinsterClientMod.SOCIAL.globalChatHistory : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("Click 'DM' next to a friend first!"));
+            int cy = topY + 24;
+            for (String line : lines) { ctx.drawTextWithShadow(this.textRenderer, "\u00a7f" + line, 144, cy, 0xFFFFFF); cy += 12; }
+        } else if ("SKINS".equals(activeTab)) {
+            if (SkinManager.listLocalSkins().isEmpty()) ctx.drawTextWithShadow(this.textRenderer, "\u00a77Put 64x64 .png skins into joinster_skins folder!", 142, topY + 28, 0xFFFFFF);
+            if (SkinManager.localPreviewId != null) { drawSkinPaperdoll(ctx, SkinManager.localPreviewId, this.width - 82, topY + 32, "slim".equals(selectedModel)); ctx.drawTextWithShadow(this.textRenderer, "\u00a7aActive Skin", this.width - 88, topY + 106, 0xFFFFFF); }
+        } else if ("GUIDE".equals(activeTab)) {
+            String[][] steps = {
+                {"Step 1/5: Add Friends & Chat", "Go to 'Friends & Worlds', type a friend's Joinster name, and click Add.", "Use Global Chat to talk to everyone, or click 'DM' for private messages!"},
+                {"Step 2/5: Play LAN Worlds Over Internet", "Host: Open any Singleplayer world -> Esc -> Open to LAN (no port forwarding!).", "Guest: Click 'Join' next to your friend. Click 'Mods' first to check their setup!"},
+                {"Step 3/5: Bedrock-Style Skin Wardrobe", "Open 'Skin Wardrobe' -> 'Open Skins Folder' and drop any 64x64 .png skin.", "Choose Classic or Slim arms and click the skin to sync it for all friends!"},
+                {"Step 4/5: Send Texture Packs & Mods", "Click 'Send' next to a friend, then pick a .zip pack or .jar mod in 'Packs & Mods'.", "Packs auto-apply! Downloaded mods prompt you to restart Minecraft safely."},
+                {"Step 5/5: Voice Calls & Cracked Servers", "Click 'Call' next to any online friend for instant in-game voice chat.", "Use 'Server /login' (e.g. play.pika-network.net) to auto-login on cracked servers!"}
+            };
+            ctx.drawTextWithShadow(this.textRenderer, "\u00a7b\u00a7l" + steps[tutorialStep][0], 144, topY + 10, 0xFFFFFF);
+            ctx.drawTextWithShadow(this.textRenderer, "\u00a7f" + steps[tutorialStep][1], 144, topY + 30, 0xFFFFFF);
+            ctx.drawTextWithShadow(this.textRenderer, "\u00a77" + steps[tutorialStep][2], 144, topY + 46, 0xFFFFFF);
+            ctx.drawTextWithShadow(this.textRenderer, "\u00a7eTip: Press Right Shift anytime in-game to open Joinster!", 144, topY + 72, 0xFFFFFF);
+        }
+        super.render(ctx, mx, my, delta);
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/mixin/AbstractClientPlayerEntityMixin.java ===
+package com.joinster.fabric.mixin;
+
+import com.joinster.fabric.skin.SkinManager;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.util.Identifier;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(AbstractClientPlayerEntity.class)
+public abstract class AbstractClientPlayerEntityMixin {
+
+    @Inject(method = "getSkinTexture", at = @At("HEAD"), cancellable = true)
+    private void onGetSkinTexture(CallbackInfoReturnable<Identifier> cir) {
+        String name = ((AbstractClientPlayerEntity) (Object) this).getGameProfile().getName();
+        SkinManager.SkinEntry entry = SkinManager.getSkinFor(name);
+        if (entry != null && entry.id() != null) {
+            cir.setReturnValue(entry.id());
+        }
+    }
+
+    @Inject(method = "getModel", at = @At("HEAD"), cancellable = true)
+    private void onGetModel(CallbackInfoReturnable<String> cir) {
+        String name = ((AbstractClientPlayerEntity) (Object) this).getGameProfile().getName();
+        SkinManager.SkinEntry entry = SkinManager.getSkinFor(name);
+        if (entry != null && entry.model() != null) {
+            cir.setReturnValue(entry.model());
+        }
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/mixin/IntegratedServerMixin.java ===
+package com.joinster.fabric.mixin;
+
+import com.joinster.fabric.JoinsterClientMod;
+import net.minecraft.server.integrated.IntegratedServer;
+import net.minecraft.world.GameMode;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(IntegratedServer.class)
+public abstract class IntegratedServerMixin {
+
+    @Inject(method = "openToLan", at = @At("HEAD"))
+    private void onOpenToLanHead(GameMode gameMode, boolean cheatsAllowed, int port, CallbackInfoReturnable<Boolean> cir) {
+        ((IntegratedServer) (Object) this).setOnlineMode(false);
+    }
+
+    @Inject(method = "openToLan", at = @At("RETURN"))
+    private void onOpenToLanReturn(GameMode gameMode, boolean cheatsAllowed, int port, CallbackInfoReturnable<Boolean> cir) {
+        if (Boolean.TRUE.equals(cir.getReturnValue())) {
+            IntegratedServer server = (IntegratedServer) (Object) this;
+            int actualPort = server.getServerPort() > 0 ? server.getServerPort() : port;
+            JoinsterClientMod.SOCIAL.activeLanPort = actualPort;
+            JoinsterClientMod.SOCIAL.setAllowJoiningInWorld(true, server.getSaveProperties().getLevelName(), "FRIENDS");
+        }
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/mixin/TitleScreenMixin.java ===
+package com.joinster.fabric.mixin;
+
+import com.joinster.fabric.gui.JoinsterHubScreen;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.Text;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(TitleScreen.class)
+public abstract class TitleScreenMixin extends Screen {
+    protected TitleScreenMixin(Text title) { super(title); }
+
+    @Inject(method = "init", at = @At("RETURN"))
+    private void addJoinsterButton(CallbackInfo ci) {
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Joinster"), btn -> {
+            if (this.client != null) this.client.setScreen(new JoinsterHubScreen(this));
+        }).dimensions(this.width / 2 + 104, this.height / 4 + 48, 72, 20).build());
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/java/com/joinster/fabric/skin/SkinManager.java ===
+package com.joinster.fabric.skin;
+
+import com.google.gson.JsonObject;
+import com.joinster.fabric.JoinsterClientMod;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.util.Identifier;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class SkinManager {
+    public record SkinEntry(Identifier id, String model) {}
+
+    private static final Map<String, SkinEntry> CACHE = new ConcurrentHashMap<>();
+    private static final Set<String> REQUESTED = ConcurrentHashMap.newKeySet();
+    public static String localModel = "default";
+    public static Identifier localPreviewId = null;
+
+    public static Path getSkinsDir() {
+        Path dir = FabricLoader.getInstance().getGameDir().resolve("joinster_skins");
+        try { Files.createDirectories(dir); } catch (Exception ignored) {}
+        return dir;
+    }
+
+    public static List<File> listLocalSkins() {
+        File[] files = getSkinsDir().toFile().listFiles((d, name) -> name.toLowerCase().endsWith(".png"));
+        if (files == null) return List.of();
+        Arrays.sort(files);
+        return Arrays.asList(files);
+    }
+
+    public static void applyAndUploadLocalSkin(File pngFile, String model) {
+        try {
+            byte[] bytes = Files.readAllBytes(pngFile.toPath());
+            if (bytes.length > 24576) {
+                JoinsterClientMod.SOCIAL.lastStatusMessage = "Skin PNG too large (max 24KB)!";
+                return;
+            }
+            localModel = "slim".equals(model) ? "slim" : "default";
+            String b64 = Base64.getEncoder().encodeToString(bytes);
+
+            String myName = JoinsterClientMod.SOCIAL.loggedInUsername;
+            if (myName != null) {
+                registerSkinTexture(myName, b64, localModel);
+                JsonObject p = new JsonObject();
+                p.addProperty("skinData", b64);
+                p.addProperty("skinModel", localModel);
+                JoinsterClientMod.SOCIAL.sendPacket("UPLOAD_SKIN", p);
+            }
+            String mcName = MinecraftClient.getInstance().getSession().getUsername();
+            if (mcName != null) registerSkinTexture(mcName, b64, localModel);
+        } catch (Exception e) {
+            JoinsterClientMod.SOCIAL.lastStatusMessage = "Failed to load skin: " + e.getMessage();
+        }
+    }
+
+    public static void registerSkinTexture(String username, String base64Png, String model) {
+        MinecraftClient.getInstance().execute(() -> {
+            try {
+                byte[] bytes = Base64.getDecoder().decode(base64Png);
+                NativeImage img = NativeImage.read(new ByteArrayInputStream(bytes));
+                NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+                String safe = username.toLowerCase().replaceAll("[^a-z0-9_]", "_");
+                Identifier id = new Identifier("joinster", "skins/" + safe + "_" + System.currentTimeMillis());
+                MinecraftClient.getInstance().getTextureManager().registerTexture(id, tex);
+                CACHE.put(username.toLowerCase(), new SkinEntry(id, model));
+                if (username.equalsIgnoreCase(JoinsterClientMod.SOCIAL.loggedInUsername)
+                        || username.equalsIgnoreCase(MinecraftClient.getInstance().getSession().getUsername())) {
+                    localPreviewId = id;
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public static SkinEntry getSkinFor(String username) {
+        if (username == null) return null;
+        String key = username.toLowerCase();
+        SkinEntry entry = CACHE.get(key);
+        if (entry == null && REQUESTED.add(key) && JoinsterClientMod.SOCIAL.loggedInUserId != null) {
+            JsonObject p = new JsonObject();
+            p.addProperty("username", username);
+            JoinsterClientMod.SOCIAL.sendPacket("GET_SKIN", p);
+        }
+        return entry;
+    }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/resources/fabric.mod.json ===
+{
+  "schemaVersion": 1,
+  "id": "joinster",
+  "version": "${version}",
+  "name": "Joinster",
+  "description": "Seamless LAN world sharing, persistent main-menu & in-game chat, custom skins, and encrypted server login vault.",
+  "authors": ["bobbyrobbyez"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["com.joinster.fabric.JoinsterClientMod"] },
+  "mixins": ["joinster.mixins.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "~1.20.1", "java": ">=17", "fabric-api": "*" }
+}
+
+=== FILE: ./mod-fabric-1.20.1/src/main/resources/joinster.mixins.json ===
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.joinster.fabric.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["IntegratedServerMixin", "TitleScreenMixin", "AbstractClientPlayerEntityMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
+
+=== FILE: ./settings.gradle ===
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = uri('https://' + 'maven.' + 'fabricmc.net/')
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'joinster'
+include 'mod-core'
+include 'mod-fabric-1.20.1'

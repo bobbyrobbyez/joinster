@@ -1,22 +1,35 @@
-name: Build Joinster Mod
+name: Build Joinster Multi-Version
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 jobs:
-  build:
+  build-legacy-and-1_21:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+        with: { java-version: '21', distribution: 'temurin' }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - run: ./gradlew build
+        with: { gradle-version: '8.8' }
+      - run: ./gradlew :mod-fabric-1.20.1:build -p mod-fabric-1.20.1
+      - run: ./gradlew build -p mod-fabric-1.21.1
       - uses: actions/upload-artifact@v4
         with:
-          name: joinster-1.20.1-fabric
-          path: mod-fabric-1.20.1/build/libs/*.jar
+          name: joinster-fabric-1.20.1-and-1.21.1
+          path: |
+            mod-fabric-1.20.1/build/libs/*.jar
+            mod-fabric-1.21.1/build/libs/*.jar
+  build-26_3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { java-version: '25', distribution: 'temurin' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.6.0' }
+      - run: gradle build -p mod-fabric-26.3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joinster-fabric-26.3
+          path: mod-fabric-26.3/build/libs/*.jar

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "joinster",
+  "version": "${version}",
+  "name": "Joinster",
+  "description": "Seamless LAN world sharing, persistent chat, custom skins, voice chat, and encrypted login vault.",
+  "authors": ["bobbyrobbyez"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["com.joinster.fabric.JoinsterClientMod"] },
+  "mixins": ["joinster.mixins.json"],
+  "depends": { "fabricloader": ">=0.19.0", "minecraft": "~26.3", "java": ">=25", "fabric-api": "*" }
+}
