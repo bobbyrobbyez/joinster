@@ -4,7 +4,7 @@ import com.joinster.core.*;
 import com.joinster.fabric.files.PackAndModManager;
 import com.joinster.fabric.gui.JoinsterHubScreen;
 import com.joinster.fabric.skin.SkinManager;
-import net.minecraft.client.input.InputConstants;
+
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -59,7 +59,7 @@ public class JoinsterClientMod implements ClientModInitializer {
         SkinManager.getSkinsDir();
         try { VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed"); } catch (Exception e) { e.printStackTrace(); }
         connectToBackend(backendUrl);
-        openHubKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.joinster.open_hub", InputConstants.Type.KEYSYM, 344, KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("joinster", "main"))));
+        openHubKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.joinster.open_hub", 344, KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("joinster", "main"))));
         ClientPlayConnectionEvents.JOIN.register((h, s, client) -> {
             ServerData info = client.getCurrentServer();
             if (info != null && VAULT != null && VAULT.shouldAutoSend(info.ip)) {
