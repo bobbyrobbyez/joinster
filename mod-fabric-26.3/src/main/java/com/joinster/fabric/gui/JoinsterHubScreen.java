@@ -12,7 +12,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Util;
+import net.minecraft.Util;
 import java.io.File;
 import java.util.List;
 

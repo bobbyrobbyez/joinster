@@ -4,7 +4,7 @@ import com.joinster.core.*;
 import com.joinster.fabric.files.PackAndModManager;
 import com.joinster.fabric.gui.JoinsterHubScreen;
 import com.joinster.fabric.skin.SkinManager;
-import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
