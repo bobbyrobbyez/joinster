@@ -12,6 +12,24 @@ import java.util.*;
 public class PackAndModManager {
     public static volatile boolean restartRequired = false;
     public static volatile String lastDownloadedMod = "";
+    public static final Map<String, net.minecraft.util.Identifier> ICONS = new java.util.concurrent.ConcurrentHashMap<>();
+    public static void installCatalogItem(com.joinster.core.ModBrowserClient.CatalogItem item) {
+        new Thread(() -> {
+            try {
+                JoinsterClientMod.SOCIAL.showToast("Installing " + item.title() + "...");
+                var resolved = com.joinster.core.ModBrowserClient.resolveDownload(item, MinecraftClient.getInstance().getGameVersion());
+                java.nio.file.Path dir = "resourcepack".equals(resolved.projectType()) ? getPacksDir() : getModsDir();
+                java.nio.file.Files.createDirectories(dir);
+                String safeName = resolved.fileName().replaceAll("[^a-zA-Z0-9._-]", "_");
+                try (InputStream in = URI.create(resolved.downloadUrl()).toURL().openStream()) { java.nio.file.Files.copy(in, dir.resolve(safeName), StandardCopyOption.REPLACE_EXISTING); }
+                if ("resourcepack".equals(resolved.projectType())) {
+                    MinecraftClient mc = MinecraftClient.getInstance();
+                    mc.execute(() -> { mc.getResourcePackManager().reload(); mc.getResourcePackManager().addPack("file/" + safeName); mc.reloadResourcePacks(); });
+                    JoinsterClientMod.SOCIAL.showToast("Added pack: " + item.title());
+                } else { lastDownloadedMod = safeName; restartRequired = true; JoinsterClientMod.SOCIAL.showToast("Installed " + item.title() + " (Restart!)"); }
+            } catch (Exception e) { JoinsterClientMod.SOCIAL.showToast("Install error: " + e.getMessage()); }
+        }, "Joinster-InstaAdd").start();
+    }
 
     public static Path getPacksDir() { return FabricLoader.getInstance().getGameDir().resolve("resourcepacks"); }
     public static Path getModsDir() { return FabricLoader.getInstance().getGameDir().resolve("mods"); }
