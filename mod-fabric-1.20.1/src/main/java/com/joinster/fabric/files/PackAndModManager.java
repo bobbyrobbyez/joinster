@@ -24,7 +24,7 @@ public class PackAndModManager {
                 try (InputStream in = URI.create(resolved.downloadUrl()).toURL().openStream()) { java.nio.file.Files.copy(in, dir.resolve(safeName), StandardCopyOption.REPLACE_EXISTING); }
                 if ("resourcepack".equals(resolved.projectType())) {
                     MinecraftClient mc = MinecraftClient.getInstance();
-                    mc.execute(() -> { mc.getResourcePackManager().scanPacks(); mc.getResourcePackManager().enable("file/" + safeName); mc.reloadResourcePacks(); });
+                    mc.execute(() -> { mc.getResourcePackManager().scanPacks(); mc.reloadResources(); });
                     JoinsterClientMod.SOCIAL.showToast("Added pack: " + item.title());
                 } else { lastDownloadedMod = safeName; restartRequired = true; JoinsterClientMod.SOCIAL.showToast("Installed " + item.title() + " (Restart!)"); }
             } catch (Exception e) { JoinsterClientMod.SOCIAL.showToast("Install error: " + e.getMessage()); }

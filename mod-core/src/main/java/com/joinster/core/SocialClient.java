@@ -16,6 +16,11 @@ public class SocialClient {
 
     public String loggedInUserId = null, loggedInUsername = null, lastStatusMessage = "Not logged in", localModInfo = "";
     public int activeLanPort = -1;
+    public volatile String toastText = "";
+    public volatile long toastExpireMs = 0;
+    public volatile String activePartyId = null, activePartyName = "", pendingPartyInviteId = null, pendingPartyInviteFrom = null, pendingPartyInviteName = null;
+    public final List<String> partyMembers = new CopyOnWriteArrayList<>(), partyChatHistory = new CopyOnWriteArrayList<>();
+    public void showToast(String msg) { this.lastStatusMessage = msg; this.toastText = msg; this.toastExpireMs = System.currentTimeMillis() + 4500; }
     public final List<FriendEntry> friends = new CopyOnWriteArrayList<>();
     public final List<String> globalChatHistory = new CopyOnWriteArrayList<>();
     public final Map<String, List<String>> dmHistory = new ConcurrentHashMap<>();
