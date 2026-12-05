@@ -15,10 +15,11 @@ public abstract class AbstractClientPlayerEntityMixin {
     private void onGetSkin(CallbackInfoReturnable<PlayerSkin> cir) {
         String name = ((AbstractClientPlayer) (Object) this).getGameProfile().name();
         SkinManager.SkinEntry entry = SkinManager.getSkinFor(name);
-        if (entry != null && entry.id() != null) {
+        net.minecraft.resources.Identifier capeId = SkinManager.getCapeFor(name);
+        if ((entry != null && entry.id() != null) || capeId != null) {
             PlayerSkin orig = cir.getReturnValue();
-            net.minecraft.world.entity.player.PlayerModelType model = "slim".equals(entry.model()) ? net.minecraft.world.entity.player.PlayerModelType.SLIM : net.minecraft.world.entity.player.PlayerModelType.WIDE;
-            cir.setReturnValue(new PlayerSkin(new ClientAsset.ResourceTexture(entry.id(), entry.id()), (SkinManager.getCapeFor(name) != null ? new ClientAsset.ResourceTexture(SkinManager.getCapeFor(name), SkinManager.getCapeFor(name)) : orig.cape()), orig.elytra(), model, orig.secure()));
+            net.minecraft.world.entity.player.PlayerModelType model = entry != null && "slim".equals(entry.model()) ? net.minecraft.world.entity.player.PlayerModelType.SLIM : net.minecraft.world.entity.player.PlayerModelType.WIDE;
+            cir.setReturnValue(new PlayerSkin((entry != null && entry.id() != null ? new ClientAsset.ResourceTexture(entry.id(), entry.id()) : orig.body()), (SkinManager.getCapeFor(name) != null ? new ClientAsset.ResourceTexture(SkinManager.getCapeFor(name), SkinManager.getCapeFor(name)) : orig.cape()), orig.elytra(), model, orig.secure()));
         }
     }
 }

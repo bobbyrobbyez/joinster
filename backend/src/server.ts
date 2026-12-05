@@ -9,6 +9,7 @@ interface ActiveClient {
   userId: string;
   username: string;
   status: 'ONLINE' | 'IN_WORLD' | 'ON_SERVER' | 'AFK' | 'DND';
+  connectedAt: number;
   allowJoiningInWorld: boolean;
   worldPrivacy: 'FRIENDS' | 'PUBLIC';
   worldName?: string;
@@ -87,7 +88,7 @@ wss.on('connection', (ws) => {
         user = { id, username };
       } else if (!user || !bcrypt.compareSync(password, user.password_hash)) return send(ws, 'AUTH_ERROR', { message: 'Invalid username or password.' });
       currentUserId = user.id;
-      onlineUsers.set(user.id, { ws, userId: user.id, username: user.username, status: 'ONLINE', allowJoiningInWorld: false, worldPrivacy: 'FRIENDS' });
+      onlineUsers.set(user.id, { ws, userId: user.id, username: user.username, status: 'ONLINE', connectedAt: Date.now(), allowJoiningInWorld: false, worldPrivacy: 'FRIENDS' });
       send(ws, 'AUTH_SUCCESS', { userId: user.id, username: user.username }); sendFriendsList(user.id); sendPublicWorlds(ws); broadcastPresence(user.id); return;
     }
     if (!currentUserId) return;
@@ -172,6 +173,6 @@ wss.on('connection', (ws) => {
     if (type === 'VOICE_AUDIO') { const tc = onlineUsers.get(payload.targetUserId); if (tc) send(tc.ws, 'VOICE_AUDIO', { fromId: currentUserId, audioBase64: payload.audioBase64 }); }
     if (type === 'TUNNEL_DATA') { const p = onlineUsers.get(payload.targetUserId); if (p) send(p.ws, 'TUNNEL_DATA', { fromUserId: currentUserId, connectionId: payload.connectionId, dataBase64: payload.dataBase64 }); }
   });
-  ws.on('close', () => { if (currentUserId) { onlineUsers.delete(currentUserId); broadcastPresence(currentUserId); sendPublicWorlds(); } });
+  ws.on('close', () => { if (currentUserId) { const meClose = onlineUsers.get(currentUserId); if (meClose) { const mins = Math.max(1, Math.round((Date.now() - meClose.connectedAt) / 60000)); db.prepare("UPDATE users SET playtime_minutes = playtime_minutes + ? WHERE id = ?").run(mins, currentUserId); } onlineUsers.delete(currentUserId); broadcastPresence(currentUserId); sendPublicWorlds(); } });
 });
 server.listen(Number(process.env.PORT) || 8080, '0.0.0.0', () => console.log('Joinster Backend Online'));
