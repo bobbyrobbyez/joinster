@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.joinster.fabric.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["IntegratedServerMixin", "TitleScreenMixin", "AbstractClientPlayerEntityMixin", "PauseScreenMixin", "InGameHudMixin"],
+  "client": ["IntegratedServerMixin", "TitleScreenMixin", "AbstractClientPlayerEntityMixin", "PauseScreenMixin"],
   "injectors": { "defaultRequire": 1 }
 }

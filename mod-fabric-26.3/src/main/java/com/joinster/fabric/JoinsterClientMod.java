@@ -77,5 +77,11 @@ public class JoinsterClientMod implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> { if (SOCIAL.activeLanPort > 0) { SOCIAL.activeLanPort = -1; SOCIAL.setAllowJoiningInWorld(false, null, "FRIENDS"); } });
         ClientTickEvents.END_CLIENT_TICK.register(c -> { while (openHubKey.consumeClick()) c.gui.setScreen(new JoinsterHubScreen(c.gui.screen())); });
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((ctx, tracker) -> {
+            if (!"DND".equals(SOCIAL.presenceMode) && System.currentTimeMillis() < SOCIAL.toastExpireMs && !SOCIAL.toastText.isEmpty()) {
+                Minecraft mc = Minecraft.getInstance(); int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight(), tx = w - 205, ty = h - 42;
+                ctx.fill(tx, ty, tx + 195, ty + 24, 0xEE18181E); ctx.fill(tx, ty, tx + 3, ty + 24, 0xFFE53935); ctx.text(mc.font, SOCIAL.toastText, tx + 8, ty + 8, 0xFFFFFFFF);
+            }
+        });
     }
 }
