@@ -171,7 +171,7 @@ public class JoinsterHubScreen extends Screen {
                 ry += 21;
             }
         } else if ("CHAT".equals(activeTab)) {
-            List<String> lines = "GLOBAL".equals(chatChannel) ? JoinsterClientMod.SOCIAL.globalChatHistory : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("Click 'DM' next to a friend first!"));
+            List<String> lines = "GLOBAL".equals(chatChannel) ? JoinsterClientMod.SOCIAL.globalChatHistory : (selectedFriendId == null ? List.of("Click 'DM' next to a friend first!") : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("No messages yet - say hi!")));
             int cy = topY + 24;
             for (String line : lines) { ctx.drawTextWithShadow(this.textRenderer, "\u00a7f" + line, 144, cy, 0xFFFFFF); cy += 12; }
         } else if ("SKINS".equals(activeTab)) {
