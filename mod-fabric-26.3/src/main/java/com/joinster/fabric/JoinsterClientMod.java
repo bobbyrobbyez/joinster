@@ -73,6 +73,6 @@ public class JoinsterClientMod implements ClientModInitializer {
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> { if (SOCIAL.activeLanPort > 0) { SOCIAL.activeLanPort = -1; SOCIAL.setAllowJoiningInWorld(false, null, "FRIENDS"); } });
-        ClientTickEvents.END_CLIENT_TICK.register(c -> { while (openHubKey.consumeClick()) c.setScreen(new JoinsterHubScreen(c.screen)); });
+        ClientTickEvents.END_CLIENT_TICK.register(c -> { while (openHubKey.consumeClick()) c.gui.setScreen(new JoinsterHubScreen(c.gui.screen())); });
     }
 }

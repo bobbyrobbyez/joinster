@@ -16,7 +16,7 @@ public abstract class TitleScreenMixin extends Screen {
     @Inject(method = "init", at = @At("RETURN"))
     private void addJoinsterButton(CallbackInfo ci) {
         this.addRenderableWidget(Button.builder(Component.literal("Joinster"), btn -> {
-            if (this.minecraft != null) this.minecraft.setScreen(new JoinsterHubScreen(this));
+            if (this.minecraft != null) this.minecraft.gui.setScreen(new JoinsterHubScreen(this));
         }).bounds(this.width / 2 + 104, this.height / 4 + 48, 72, 20).build());
     }
 }

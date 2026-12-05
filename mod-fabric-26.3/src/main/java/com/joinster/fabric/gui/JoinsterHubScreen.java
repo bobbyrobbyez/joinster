@@ -4,7 +4,7 @@ import com.joinster.core.FriendEntry;
 import com.joinster.fabric.JoinsterClientMod;
 import com.joinster.fabric.files.PackAndModManager;
 import com.joinster.fabric.skin.SkinManager;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.*;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -29,7 +29,7 @@ public class JoinsterHubScreen extends Screen {
     @Override
     protected void init() {
         int sx = 16, cx = 140;
-        this.addRenderableWidget(Button.builder(Component.literal("Close [R-Shift]"), b -> { if (this.minecraft != null) this.minecraft.setScreen(parent); }).bounds(sx, this.height - 30, 110, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Close [R-Shift]"), b -> { if (this.minecraft != null) this.minecraft.gui.setScreen(parent); }).bounds(sx, this.height - 30, 110, 20).build());
         if (JoinsterClientMod.SOCIAL.loggedInUserId == null) {
             EditBox urlBox = new EditBox(this.font, cx, 42, 175, 18, Component.literal("URL"));
             urlBox.setMaxLength(200); urlBox.setValue(JoinsterClientMod.backendUrl); this.addRenderableWidget(urlBox);
@@ -131,7 +131,7 @@ public class JoinsterHubScreen extends Screen {
             this.addRenderableWidget(Button.builder(Component.literal("Next >"), b -> { tutorialStep = Math.min(4, tutorialStep + 1); this.rebuildWidgets(); }).bounds(cx + 76, this.height - 32, 70, 20).build());
         }
     }
-    private void drawSkinPaperdoll(GuiGraphics ctx, Identifier tex, int x, int y, boolean slim) {
+    private void drawSkinPaperdoll(GuiGraphicsExtractor ctx, Identifier tex, int x, int y, boolean slim) {
         int armW = slim ? 6 : 8;
         ctx.fill(x - 10, y - 6, x + 58, y + 86, 0x66000000);
         ctx.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x + 16, y, 16, 16, 8, 8, 8, 8, 64, 64);
@@ -154,27 +154,27 @@ public class JoinsterHubScreen extends Screen {
     private void switchTab(String tab) { this.activeTab = tab; this.rebuildWidgets(); }
 
     @Override
-    public void render(GuiGraphics ctx, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor ctx, int mx, int my, float delta) {
         this.renderBackground(ctx, mx, my, delta);
         ctx.fill(10, 10, 132, this.height - 10, 0xCC141418);
         ctx.fill(134, 10, this.width - 10, this.height - 10, 0xAA1E1E24);
-        ctx.drawString(this.font, "\u00a7b\u00a7lJOINSTER", 22, 18, 0xFFFFFF);
-        ctx.drawString(this.font, "\u00a7e" + JoinsterClientMod.SOCIAL.lastStatusMessage, 144, 16, 0xFFFFFF);
+        ctx.text(this.font, "\u00a7b\u00a7lJOINSTER", 22, 18, 0xFFFFFF);
+        ctx.text(this.font, "\u00a7e" + JoinsterClientMod.SOCIAL.lastStatusMessage, 144, 16, 0xFFFFFF);
         int topY = (JoinsterClientMod.VOICE.incomingFromId != null || JoinsterClientMod.VOICE.activePeerId != null) ? 52 : 34;
         if (JoinsterClientMod.SOCIAL.loggedInUserId != null && "FRIENDS".equals(activeTab)) {
             int ry = topY + 28;
             for (FriendEntry f : JoinsterClientMod.SOCIAL.friends) {
                 String tag = "PENDING_INCOMING".equals(f.relationStatus) ? "\u00a76[Req] " : ("IN_WORLD".equals(f.presenceStatus) ? "\u00a7a\u25cf " : ("ONLINE".equals(f.presenceStatus) ? "\u00a72\u25cf " : "\u00a77\u25cf "));
-                ctx.drawString(this.font, tag + "\u00a7f" + f.username, 142, ry, 0xFFFFFF);
+                ctx.text(this.font, tag + "\u00a7f" + f.username, 142, ry, 0xFFFFFF);
                 ry += 21;
             }
         } else if ("CHAT".equals(activeTab)) {
             List<String> lines = "GLOBAL".equals(chatChannel) ? JoinsterClientMod.SOCIAL.globalChatHistory : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("Click 'DM' next to a friend first!"));
             int cy = topY + 24;
-            for (String line : lines) { ctx.drawString(this.font, "\u00a7f" + line, 144, cy, 0xFFFFFF); cy += 12; }
+            for (String line : lines) { ctx.text(this.font, "\u00a7f" + line, 144, cy, 0xFFFFFF); cy += 12; }
         } else if ("SKINS".equals(activeTab)) {
-            if (SkinManager.listLocalSkins().isEmpty()) ctx.drawString(this.font, "\u00a77Put 64x64 .png skins into joinster_skins folder!", 142, topY + 28, 0xFFFFFF);
-            if (SkinManager.localPreviewId != null) { drawSkinPaperdoll(ctx, SkinManager.localPreviewId, this.width - 82, topY + 32, "slim".equals(selectedModel)); ctx.drawString(this.font, "\u00a7aActive Skin", this.width - 88, topY + 106, 0xFFFFFF); }
+            if (SkinManager.listLocalSkins().isEmpty()) ctx.text(this.font, "\u00a77Put 64x64 .png skins into joinster_skins folder!", 142, topY + 28, 0xFFFFFF);
+            if (SkinManager.localPreviewId != null) { drawSkinPaperdoll(ctx, SkinManager.localPreviewId, this.width - 82, topY + 32, "slim".equals(selectedModel)); ctx.text(this.font, "\u00a7aActive Skin", this.width - 88, topY + 106, 0xFFFFFF); }
         } else if ("GUIDE".equals(activeTab)) {
             String[][] steps = {
                 {"Step 1/5: Add Friends & Chat", "Go to 'Friends & Worlds', type a friend's Joinster name, and click Add.", "Use Global Chat to talk to everyone, or click 'DM' for private messages!"},
@@ -183,11 +183,11 @@ public class JoinsterHubScreen extends Screen {
                 {"Step 4/5: Send Texture Packs & Mods", "Click 'Send' next to a friend, then pick a .zip pack or .jar mod in 'Packs & Mods'.", "Packs auto-apply! Downloaded mods prompt you to restart Minecraft safely."},
                 {"Step 5/5: Voice Calls & Cracked Servers", "Click 'Call' next to any online friend for instant in-game voice chat.", "Use 'Server /login' (e.g. play.pika-network.net) to auto-login on cracked servers!"}
             };
-            ctx.drawString(this.font, "\u00a7b\u00a7l" + steps[tutorialStep][0], 144, topY + 10, 0xFFFFFF);
-            ctx.drawString(this.font, "\u00a7f" + steps[tutorialStep][1], 144, topY + 30, 0xFFFFFF);
-            ctx.drawString(this.font, "\u00a77" + steps[tutorialStep][2], 144, topY + 46, 0xFFFFFF);
-            ctx.drawString(this.font, "\u00a7eTip: Press Right Shift anytime in-game to open Joinster!", 144, topY + 72, 0xFFFFFF);
+            ctx.text(this.font, "\u00a7b\u00a7l" + steps[tutorialStep][0], 144, topY + 10, 0xFFFFFF);
+            ctx.text(this.font, "\u00a7f" + steps[tutorialStep][1], 144, topY + 30, 0xFFFFFF);
+            ctx.text(this.font, "\u00a77" + steps[tutorialStep][2], 144, topY + 46, 0xFFFFFF);
+            ctx.text(this.font, "\u00a7eTip: Press Right Shift anytime in-game to open Joinster!", 144, topY + 72, 0xFFFFFF);
         }
-        super.render(ctx, mx, my, delta);
+        super.extractRenderState(ctx, mx, my, delta);
     }
 }
