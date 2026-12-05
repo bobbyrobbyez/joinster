@@ -13,8 +13,11 @@ db.exec(`
     id TEXT PRIMARY KEY,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
+    bio TEXT DEFAULT 'Playing Minecraft with Joinster!',
+    banner_data TEXT,
     skin_data TEXT,
     skin_model TEXT DEFAULT 'default',
+    cape_data TEXT,
     playtime_minutes INTEGER DEFAULT 0,
     worlds_hosted INTEGER DEFAULT 0,
     created_at INTEGER NOT NULL
@@ -26,6 +29,12 @@ db.exec(`
     notify_online INTEGER DEFAULT 1,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, friend_id)
+  );
+  CREATE TABLE IF NOT EXISTS follows (
+    follower_id TEXT NOT NULL,
+    creator_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (follower_id, creator_id)
   );
   CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
@@ -44,5 +53,7 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 `);
-
+for (const col of [`bio TEXT DEFAULT 'Playing Minecraft with Joinster!'`, `banner_data TEXT`, `cape_data TEXT`]) {
+  try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {}
+}
 export default db;

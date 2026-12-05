@@ -56,6 +56,7 @@ public class JoinsterClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         SkinManager.getSkinsDir();
+        SOCIAL.initSessionFile(FabricLoader.getInstance().getConfigDir().resolve("joinster_session.json"));
         try { VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed"); } catch (Exception e) { e.printStackTrace(); }
         connectToBackend(backendUrl);
         openHubKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.joinster.open_hub", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.joinster"));
