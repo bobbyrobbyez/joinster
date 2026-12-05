@@ -239,3 +239,13 @@ public class JoinsterHubScreen extends Screen {
         }
     }
 }
+            }
+            if (selectedFriendId == null) ctx.text(this.font, "Tip: Click 'Chat' on a friend to unlock 1-click Send Pack/Mod!", cx, 198, 0xFFAAAAAA);
+        } else if (activeTab == 5) {
+            ctx.text(this.font, JoinsterClientMod.SOCIAL.activeLanPort > 0 ? "§aHosting LIVE on port " + JoinsterClientMod.SOCIAL.activeLanPort : "Open a singleplayer world -> Pause -> Open to LAN", cx, 40, 0xFFFFFFFF);
+        } else if (activeTab == 6) {
+            String[] tips = {"1. Social & Party: Add friends (with player faces!) or click + Party.", "2. Chat: Roblox-style sidebar for Party Chat and Friend DMs.", "3. Insta-Mods: 1-click install mods/packs + Send directly to friends.", "4. Host World: Pause in singleplayer -> Open to LAN -> friends click Join!"};
+            ctx.text(this.font, tips[tutorialStep], cx, 50, 0xFFFFFFFF);
+        }
+    }
+}
