@@ -20,6 +20,7 @@ public class SkinManager {
     public static String localModel = "default";
     public static Identifier localPreviewId = null, localCapeId = null;
 
+    public static void previewLocalFile(File f) { try { byte[] b = Files.readAllBytes(f.toPath()); NativeImage img = NativeImage.read(new ByteArrayInputStream(b)); Identifier id = Identifier.fromNamespaceAndPath("joinster", "preview/" + Math.abs(f.getName().hashCode())); Minecraft.getInstance().execute(() -> { Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, img)); localPreviewId = id; }); } catch (Exception ignored) {} }
     public static Path getSkinsDir() { Path d = FabricLoader.getInstance().getGameDir().resolve("joinster_skins"); try { Files.createDirectories(d); } catch (Exception ignored) {} return d; }
     public static Path getCapesDir() { Path d = FabricLoader.getInstance().getGameDir().resolve("joinster_capes"); try { Files.createDirectories(d); } catch (Exception ignored) {} return d; }
     public static List<File> listLocalSkins() { File[] f = getSkinsDir().toFile().listFiles((d, n) -> n.toLowerCase().endsWith(".png")); if (f == null) return List.of(); Arrays.sort(f); return Arrays.asList(f); }
@@ -55,6 +56,6 @@ public class SkinManager {
         if (!BANNERS.containsKey(k)) Minecraft.getInstance().execute(() -> { try { NativeImage img = NativeImage.read(new ByteArrayInputStream(Base64.getDecoder().decode(b64))); Identifier id = Identifier.fromNamespaceAndPath("joinster", "banners/" + Math.abs(k.hashCode())); Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, img)); BANNERS.put(k, id); } catch (Exception ignored) {} });
         return BANNERS.get(k);
     }
-    public static SkinEntry getSkinFor(String user) { if (user == null) return null; String k = user.toLowerCase(); SkinEntry e = CACHE.get(k); if (e == null && REQUESTED.add(k) && JoinsterClientMod.SOCIAL.loggedInUserId != null) { JsonObject p = new JsonObject(); p.addProperty("username", user); JoinsterClientMod.SOCIAL.sendPacket("GET_SKIN", p); } return e; }
-    public static Identifier getCapeFor(String user) { if (user == null) return null; String k = user.toLowerCase(); Identifier id = CAPES.get(k); if (id == null && CAPE_REQ.add(k) && JoinsterClientMod.SOCIAL.loggedInUserId != null) { JsonObject p = new JsonObject(); p.addProperty("username", user); JoinsterClientMod.SOCIAL.sendPacket("GET_CAPE", p); } return id; }
+    public static SkinEntry getSkinFor(String user) { if (user == null) return null; String k = user.toLowerCase(); SkinEntry e = CACHE.get(k); if (e == null && JoinsterClientMod.SOCIAL.loggedInUserId != null && REQUESTED.add(k)) { JsonObject p = new JsonObject(); p.addProperty("username", user); JoinsterClientMod.SOCIAL.sendPacket("GET_SKIN", p); } return e; }
+    public static Identifier getCapeFor(String user) { if (user == null) return null; String k = user.toLowerCase(); Identifier id = CAPES.get(k); if (id == null && JoinsterClientMod.SOCIAL.loggedInUserId != null && CAPE_REQ.add(k)) { JsonObject p = new JsonObject(); p.addProperty("username", user); JoinsterClientMod.SOCIAL.sendPacket("GET_CAPE", p); } return id; }
 }

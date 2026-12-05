@@ -46,7 +46,7 @@ public class JoinsterHubScreen extends Screen {
     private void sendCurrentChat(String text) {
         if (text == null || text.isBlank()) return;
         if (chatMode == 0) JoinsterClientMod.SOCIAL.sendChatMessage(null, "GLOBAL", text);
-        else if (chatMode == 1) JoinsterClientMod.SOCIAL.partyAction("CHAT", "content", text);
+        else if (chatMode == 1) { if (JoinsterClientMod.SOCIAL.activePartyId == null) JoinsterClientMod.SOCIAL.showToast("Create or join a party first!"); else JoinsterClientMod.SOCIAL.partyAction("CHAT", "content", text); }
         else if (selectedFriendId != null) JoinsterClientMod.SOCIAL.sendChatMessage(selectedFriendId, "DM", text);
     }
     @Override public boolean keyPressed(KeyEvent event) {
@@ -121,8 +121,8 @@ public class JoinsterHubScreen extends Screen {
         }
         else if (activeTab == 3) {
             List<File> skins = SkinManager.listLocalSkins(), capes = SkinManager.listLocalCapes();
-            btn(cx + 12, 174, 20, 17, "<", b -> { if (!skins.isEmpty()) skinIdx = (skinIdx + skins.size() - 1) % skins.size(); });
-            btn(cx + 46, 174, 20, 17, ">", b -> { if (!skins.isEmpty()) skinIdx = (skinIdx + 1) % skins.size(); });
+            btn(cx + 12, 174, 20, 17, "<", b -> { if (!skins.isEmpty()) { skinIdx = (skinIdx + skins.size() - 1) % skins.size(); SkinManager.previewLocalFile(skins.get(skinIdx)); } });
+            btn(cx + 46, 174, 20, 17, ">", b -> { if (!skins.isEmpty()) { skinIdx = (skinIdx + 1) % skins.size(); SkinManager.previewLocalFile(skins.get(skinIdx)); } });
             btn(cx, 196, 80, 18, "§cChange Skin", b -> { if (!skins.isEmpty()) SkinManager.applyAndUploadLocalSkin(skins.get(skinIdx % skins.size()), slimModel ? "slim" : "default"); });
             btn(cx + 95, 36, 98, 18, "Open Skins Folder", b -> openFolder(SkinManager.getSkinsDir()));
             btn(cx + 197, 36, 68, 18, slimModel ? "Arm: Slim" : "Arm: Wide", b -> { slimModel = !slimModel; rebuildWidgets(); });
@@ -158,7 +158,7 @@ public class JoinsterHubScreen extends Screen {
                 if (prof != null && prof.has("bio")) input1.setValue(prof.get("bio").getAsString());
                 this.addRenderableWidget(input1);
                 btn(cx + 184, 112, 54, 17, "§cSave Bio", b -> JoinsterClientMod.SOCIAL.updateProfile(input1.getValue(), null, null));
-                btn(cx + 242, 112, 85, 17, "Upload Banner", b -> { try { File f = SkinManager.getSkinsDir().resolve("banner.png").toFile(); if (f.exists()) JoinsterClientMod.SOCIAL.updateProfile(null, null, Base64.getEncoder().encodeToString(Files.readAllBytes(f.toPath()))); else { openFolder(SkinManager.getSkinsDir()); JoinsterClientMod.SOCIAL.showToast("Put banner.png in folder & click again!"); } } catch (Exception ignored) {} });
+                btn(cx + 242, 112, 85, 17, "Upload Banner", b -> { try { File f = SkinManager.getSkinsDir().resolve("banner.png").toFile(); if (f.exists()) { byte[] b = Files.readAllBytes(f.toPath()); if (b.length > 42000) JoinsterClientMod.SOCIAL.showToast("Banner PNG max 42KB!"); else JoinsterClientMod.SOCIAL.updateProfile(null, null, Base64.getEncoder().encodeToString(b)); } else if (false) JoinsterClientMod.SOCIAL.updateProfile(null, null, Base64.getEncoder().encodeToString(Files.readAllBytes(f.toPath()))); else { openFolder(SkinManager.getSkinsDir()); JoinsterClientMod.SOCIAL.showToast("Put banner.png in folder & click again!"); } } catch (Exception ignored) {} });
             } else if (target != null) {
                 boolean isFlw = prof != null && prof.has("isFollowing") && prof.get("isFollowing").getAsBoolean();
                 btn(cx + 180, 74, 66, 17, isFlw ? "§7Following" : "§e+ Follow", b -> { JoinsterClientMod.SOCIAL.friendAction(isFlw ? "UNFOLLOW" : "FOLLOW", target, true); JoinsterClientMod.SOCIAL.requestProfile(target); });
@@ -204,7 +204,7 @@ public class JoinsterHubScreen extends Screen {
             List<String> lines = chatMode == 0 ? JoinsterClientMod.SOCIAL.globalChatHistory : (chatMode == 1 ? JoinsterClientMod.SOCIAL.partyChatHistory : (selectedFriendId == null ? List.of("Pick a friend or Global/Party Chat!") : JoinsterClientMod.SOCIAL.dmHistory.getOrDefault(selectedFriendId, List.of("Say hi!"))));
             int ly = topY + 6; for (int i = Math.max(0, lines.size() - 10); i < lines.size(); i++) { ctx.text(this.font, lines.get(i), chatX + 2, ly, 0xFFFFFFFF); ly += 15; }
         } else if (activeTab == 3) {
-            ctx.fill(cx + 4, 36, cx + 76, 170, 0x880D0D12); drawSkinPreview(ctx, JoinsterClientMod.SOCIAL.loggedInUsername, cx + 8, 40);
+            ctx.fill(cx + 4, 36, cx + 76, 170, 0x880D0D12); Identifier prev = SkinManager.localPreviewId != null ? SkinManager.localPreviewId : skinTex(JoinsterClientMod.SOCIAL.loggedInUsername); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 24, 40, 8.0F, 8.0F, 32, 32, 8, 8, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 24, 40, 40.0F, 8.0F, 32, 32, 8, 8, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 24, 72, 20.0F, 20.0F, 32, 48, 8, 12, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 10, 72, 44.0F, 20.0F, 14, 48, 4, 12, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 56, 72, 36.0F, 52.0F, 14, 48, 4, 12, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 24, 120, 4.0F, 20.0F, 16, 48, 4, 12, 64, 64); ctx.blit(RenderPipelines.GUI_TEXTURED, prev, cx + 40, 120, 20.0F, 52.0F, 16, 48, 4, 12, 64, 64);
             List<File> skins = SkinManager.listLocalSkins(), capes = SkinManager.listLocalCapes();
             ctx.text(this.font, skins.isEmpty() ? "Drop .png skins in folder" : "Skin: " + skins.get(skinIdx % skins.size()).getName(), cx + 95, 86, 0xFFFFFFFF);
             ctx.text(this.font, "Capes found: " + capes.size() + " (64x32 .png)", cx + 95, 102, 0xFFCCCCCC);

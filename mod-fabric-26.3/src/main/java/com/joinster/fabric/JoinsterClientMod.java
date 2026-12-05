@@ -58,7 +58,7 @@ public class JoinsterClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        SkinManager.getSkinsDir();
+        SkinManager.getSkinsDir(); SkinManager.getCapesDir();
         SOCIAL.initSessionFile(FabricLoader.getInstance().getConfigDir().resolve("joinster_session.json"));
         try { VAULT = new AutoLoginVault(FabricLoader.getInstance().getConfigDir(), "joinster-local-seed"); } catch (Exception e) { e.printStackTrace(); }
         connectToBackend(backendUrl);
