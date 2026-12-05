@@ -144,6 +144,9 @@ public class JoinsterHubScreen extends Screen {
                 if (!mods.isEmpty()) btn(cx + 138, 198, 134, 18, "§cSend Mod -> " + selectedFriendName, b -> PackAndModManager.sendFileToFriend(selectedFriendId, "MOD", mods.get(0)));
             }
         } else if (activeTab == 5) {
+            input1 = new EditBox(this.font, cx, 118, 130, 17, Component.literal("IP")); input1.setHint(Component.literal("play.pika-network.net")); this.addRenderableWidget(input1);
+            input2 = new EditBox(this.font, cx + 134, 118, 110, 17, Component.literal("Pass")); input2.setHint(Component.literal("/login pass")); this.addRenderableWidget(input2);
+            btn(cx + 248, 118, 86, 17, "§cSave /login", b -> { try { JoinsterClientMod.VAULT.savePassword(input1.getValue().trim(), input2.getValue().trim(), true); input2.setValue(""); JoinsterClientMod.SOCIAL.showToast("Saved server auto-login!"); } catch (Exception ignored) {} });
             btn(cx, 36, 170, 18, "Privacy: §e" + ("FRIENDS".equals(JoinsterClientMod.SOCIAL.worldPrivacy) ? "Friends Only" : "Public (Anyone)"), b -> { String nxt = "FRIENDS".equals(JoinsterClientMod.SOCIAL.worldPrivacy) ? "PUBLIC" : "FRIENDS"; JoinsterClientMod.SOCIAL.setAllowJoiningInWorld(JoinsterClientMod.SOCIAL.activeLanPort > 0, "Joinster World", nxt); rebuildWidgets(); });
             int wy = 76;
             for (FriendEntry w : JoinsterClientMod.SOCIAL.publicWorlds) { btn(cx + 210, wy, 50, 16, "§aJoin", b -> connectViaTunnel(w)); wy += 20; if (wy > 205) break; }

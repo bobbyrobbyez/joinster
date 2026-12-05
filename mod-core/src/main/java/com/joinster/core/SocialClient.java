@@ -52,8 +52,8 @@ public class SocialClient {
         String type = json.get("type").getAsString();
         JsonObject p = json.has("payload") && json.get("payload").isJsonObject() ? json.getAsJsonObject("payload") : new JsonObject();
         switch (type) {
-            case "AUTH_SUCCESS" -> { loggedInUserId = p.get("userId").getAsString(); loggedInUsername = p.get("username").getAsString(); saveSession(savedUser, savedPass); showToast("Logged in as " + loggedInUsername); if (!localModInfo.isEmpty()) sendModInfo(localModInfo); refreshFriends(); requestProfile(loggedInUsername); }
-            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> { if (p.has("message")) showToast(p.get("message").getAsString()); }
+            case "AUTH_SUCCESS" -> { loggedInUserId = p.get("userId").getAsString(); loggedInUsername = p.get("username").getAsString(); saveSession(savedUser, savedPass); showToast("Logged in as " + loggedInUsername); if (!localModInfo.isEmpty()) sendModInfo(localModInfo); refreshFriends(); requestProfile(loggedInUsername); JsonObject sk = new JsonObject(); sk.addProperty("username", loggedInUsername); sendPacket("GET_SKIN", sk); sendPacket("GET_CAPE", sk); }
+            case "AUTH_ERROR", "TOAST_ERROR", "TOAST_INFO" -> { if (p.has("message")) { String m = p.get("message").getAsString(); if (m.contains("Invalid")) savedPass = ""; showToast(m); } }
             case "PARTY_UPDATE" -> { activePartyId = p.get("partyId").getAsString(); activePartyName = p.get("name").getAsString(); partyLeaderId = p.get("leaderId").getAsString(); partyMembers.clear(); for (var e : p.getAsJsonArray("members")) partyMembers.add(e.getAsString()); partyReady.clear(); if (p.has("ready")) for (var e : p.getAsJsonArray("ready")) partyReady.add(e.getAsString()); dirty = true; }
             case "PARTY_LEFT" -> { activePartyId = null; partyMembers.clear(); partyReady.clear(); showToast("Left party"); }
             case "PARTY_INVITE" -> { pendingPartyInviteId = p.get("partyId").getAsString(); pendingPartyInviteFrom = p.get("fromName").getAsString(); showToast(pendingPartyInviteFrom + " invited you to party!"); }
