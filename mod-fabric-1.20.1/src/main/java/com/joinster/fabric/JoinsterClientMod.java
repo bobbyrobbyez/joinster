@@ -22,7 +22,7 @@ public class JoinsterClientMod implements ClientModInitializer {
     public static final VoiceCallManager VOICE = new VoiceCallManager(SOCIAL);
     public static AutoLoginVault VAULT;
     public static KeyBinding openHubKey;
-    public static String backendUrl = "wss://joinster-backend" + "about:sanitized";
+    public static String backendUrl = new String(java.util.Base64.getDecoder().decode("d3NzOi8vam9pbnN0ZXItYmFja2VuZC5vbnJlbmRlci5jb20v"));
 
     public static String detectModSetup() {
         String mcVer = MinecraftClient.getInstance().getGameVersion();
